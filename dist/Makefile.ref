@@ -1,19 +1,17 @@
 ifeq ($(ARCH),)
 ARCH = native
 endif
+ifeq ($(TUNE),)
+TUNE = $(ARCH)
+endif
 
 CC = gcc
-# CC = clang
 
-CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -Wredundant-decls -Wshadow -Wvla -Wpointer-arith -fstack-usage -O3 -march=$(ARCH) -mtune=$(ARCH)
-# CFLAGS += -g
-# CFLAGS += -fsanitize=address -fsanitize=undefined -fsanitize-address-use-after-scope
-# CFLAGS += -fsanitize=memory
+CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -Wredundant-decls -Wshadow -Wvla -Wpointer-arith -O3 -march=$(ARCH) -mtune=$(TUNE)
 CFLAGS += -DSNOVA_OPT=0
 
 OBJS += ./build/snova_ref.o ./build/symmetric_ref.o ./build/rng.o ./build/sign.o ./build/aes.o
 HDRS = api.h rng.h symmetric.h snova.h snova_params.h
-# LIBS = -lcrypto
 
 
 all: build kat speed

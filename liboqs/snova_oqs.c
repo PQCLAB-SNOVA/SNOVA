@@ -24,7 +24,7 @@ OQS_STATUS SNOVA_NAMESPACE(oqs_keypair)(uint8_t *pk, uint8_t *sk) {
 
 	int res = SNOVA_NAMESPACE(genkeys)(pk, sk, pt_public_key_seed);
 
-	SNOVA_SECURE_CLEAR(seed_pair);
+	snova_secure_clear(seed_pair, sizeof(seed_pair));
 
 	if (res) {
 		return OQS_ERROR;
@@ -58,7 +58,7 @@ OQS_STATUS SNOVA_NAMESPACE(oqs_sign)(uint8_t *signature, size_t *signature_len, 
 	res = SNOVA_NAMESPACE(sign)(pskx, sig, digest, BYTES_DIGEST, salt);
 
 #if SNOVA_OPT != 5
-	SNOVA_SECURE_CLEARI(skx_d);
+	snova_secure_clear(&skx_d, sizeof(skx_d));
 #endif
 
 	if (res) {

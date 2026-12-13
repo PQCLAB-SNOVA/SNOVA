@@ -1,7 +1,7 @@
 all: clean snova
 
 clean:
-	rm -rf ref opt avx2 mem tiny
+	rm -rf ref opt neon avx2 gfni mem tiny
 
 snova:
-	python makesnova.py
+	python3 makesnova.py

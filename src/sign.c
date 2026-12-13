@@ -37,7 +37,7 @@ int crypto_sign_keypair(unsigned char *pk, unsigned char *sk) {
 #endif
 #endif
 
-	SNOVA_SECURE_CLEAR(seed);
+	snova_secure_clear(seed, sizeof(seed));
 
 	return res;
 }
@@ -53,6 +53,7 @@ int crypto_sign(unsigned char *sm, unsigned long long *smlen, const unsigned cha
 	expanded_SK *pskx = &skx_d;
 	res = SNOVA_NAMESPACE(sk_expand)(pskx, sk);
 	if (res) {
+		snova_secure_clear(&skx_d, sizeof(skx_d));
 		return res;
 	}
 #endif
@@ -81,7 +82,7 @@ int crypto_sign(unsigned char *sm, unsigned long long *smlen, const unsigned cha
 		*smlen = mlen + CRYPTO_BYTES;
 	}
 
-	SNOVA_SECURE_CLEARI(skx_d);
+	snova_secure_clear(&skx_d, sizeof(skx_d));
 #endif
 
 #if defined(VALGRIND)

@@ -83,7 +83,9 @@ int AES128_CTR(unsigned char *data, size_t num_bytes, const unsigned char *input
 
 #else
 
+#if defined(__GNUC__)
 #pragma GCC diagnostic ignored "-Wunused-function"
+#endif
 
 /**
  * \file aes.h

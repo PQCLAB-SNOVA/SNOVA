@@ -26,164 +26,76 @@ l = 4
 r = l
 m1 = 5
 aes = False
-pub_reorder = False
 
 ################################################################
 
 n = v + o
 n_alpha = l * r + 2 * r
-
 HASH_PK = l > 2
-ABQ_ALG2 = True
 
-# Set GF
-
-GF_q = GF(q, 'x')
-x = GF_q.gen()
-
-if q == 16:
-    def from_int(x): return GF_q.from_integer(x)
-    def to_int(x): return x.to_integer()
-else:
-    def from_int(x): return x
-    def to_int(x): return int(x)
-
-
-# Set constants
-
-if q == 11:
-    Q_A = 0
-    Q_B = 3
-    Q_C = 6
-    PACK_GF = 16
-    PACK_BYTES = 7
-
-elif q == 13:
-    Q_A = 2
-    Q_B = 11
-    Q_C = 3
-    PACK_GF = 15
-    PACK_BYTES = 7
-
-elif q == 16:
-    PACK_GF = 2
-    PACK_BYTES = 1
-
-elif q == 19:
-    Q_A = 1
-    Q_B = 3
-    Q_C = 15
-    PACK_GF = 15
-    PACK_BYTES = 8
-
-elif q == 23:
-    Q_A = 1
-    Q_B = 11
-    Q_C = 22
-    PACK_GF = 7
-    PACK_BYTES = 4
-
-
-# Derived constants
-
-def BYTES_GF(x):
-    return (PACK_BYTES * (x) + PACK_GF - 1) // PACK_GF
-
-
-GF16_HASH = o * l * r
-BYTES_HASH = BYTES_GF(GF16_HASH)
-
-NUM_GEN_PUB_GF = m1 * (v * v + 2 * v * o) * l**2 + o * n_alpha * (r * (r + l) + 2 * l)
-NUMGF_PK = m1 * o * l * (o * l)
-
-if q == 16:
-    NUM_GEN_PUB_BYTES = math.ceil((NUM_GEN_PUB_GF + 1) / 2)
-else:
-    NUM_GEN_PUB_BYTES = NUM_GEN_PUB_GF
-
+GF_q = GF(16)
 
 # Create the S matrix
 
-if q == 16:
-    S = matrix(GF_q, l, l, lambda i, j: from_int(abs(8 - (i + j))))
-    if l == 5:
-        S[4, 4] = from_int(9)
-else:
-    S = matrix(GF_q, l, l)
-    for i in range(l):
-        for j in range(i, l):
-            S[i, j] = (Q_A + i + j) & Q_B
-            S[j, i] = S[i, j]
-    S[l - 1, l - 1] = Q_C
-
-S_times_v = matrix.block_diagonal([S for _ in range(v)])
-S_times_n = matrix.block_diagonal([S for _ in range(n)])
+S = matrix(GF_q, l, l, lambda i, j: GF_q.from_integer(abs(8 - (i + j))))
+if l == 5:
+    S[4, 4] = GF_q.from_integer(9)
 
 
 # Utils
 
-def expand_gf(data, num, check=False):
+def otimes(A, n_o):
+    return matrix.block_diagonal([A for _ in range(n_o)])
+
+
+def expand_gf(data):
     # Convert bytes to elements of $\mathbb{F}_{q}$
     res = []
     idx = 0
     while idx < len(data):
-        sum = 0
-        for i in range(min(PACK_BYTES, len(data) - idx)):
-            sum += int(data[idx + i]) * int(256**i)
-        idx += PACK_BYTES
-        for i in range(PACK_GF):
-            res.append(from_int(int(sum) % q))
-            sum = sum // q
-        if check and sum:
-            raise Exception('expand_gf illegal data')
-    return res[:num]
+        res.append(GF_q.from_integer(data[idx] % 16))
+        res.append(GF_q.from_integer(data[idx] // 16))
+        idx += 1
+    return res
 
 
-def compress_gf(data, num):
+def compress_gf(data):
     # Convert elements of $\mathbb{F}_{q}$ to bytes
     res = []
     idx = 0
     while idx < len(data):
-        sum = 0
-        for i in range(min(PACK_GF, len(data) - idx)):
-            sum += to_int(data[idx + i]) * int(q**i)
-        idx += PACK_GF
-        for i in range(PACK_BYTES):
-            res.append(int(sum) % 256)
-            sum = sum // 256
-    return bytes(res[:BYTES_GF(num)])
+        sum = data[idx].to_integer()
+        idx += 1
+        if idx < len(data):
+            sum += 16 * data[idx].to_integer()
+        idx += 1
+        res.append(sum)
+    return bytes(res)
 
 
 def hash_combined(msg, pk_seed, salt):
     # Get message hash in $\mathbb{F}_{q}$
-    res = shake_256(pk_seed + shake_256(msg).digest(64) + salt).digest(BYTES_HASH)
-    res_gf = expand_gf(res, GF16_HASH)
+    res = shake_256(pk_seed + shake_256(msg).digest(64) + salt).digest((o * l * r + 1) // 2)
+    return expand_gf(res)
 
-    # Reorder, necessary to be compliant to KATs from C-Reference
-    msg_hash = [res_gf[mi * l * r + j1 * l + i1] for mi in range(o) for i1 in range(l) for j1 in range(r)]
-
-    return msg_hash
-
-
-# XOF
 
 def snova_xof(seed):
     # $\texttt{SNOVA{\_}SHAKE}$ public key expansion
+    num_pub_bytes = (m1 * (v * v + 2 * v * o) * l**2 + 1) // 2
+
     if aes:
-        return nistrng.aesctr(seed, NUM_GEN_PUB_BYTES)
+        return nistrng.aesctr(seed, num_pub_bytes)
     else:
         # snova_shake
-        blocks = (NUM_GEN_PUB_BYTES + 167) // 168
+        blocks = (num_pub_bytes + 167) // 168
         res = bytearray()
         for i in range(blocks):
             blockseed = bytearray(seed)
             for j in range(8):
                 blockseed.append((i >> (8 * j)) % 256)
             res += shake_128(blockseed).digest(168)
-        return bytes(res[:NUM_GEN_PUB_BYTES])
+        return bytes(res[:num_pub_bytes])
 
-
-# Expand secret
 
 def expand_T12(seed):
     # Generate the secret map $T_{12}$
@@ -192,24 +104,11 @@ def expand_T12(seed):
         # Generate elements of $\mathbb{F}_{q}[S]$
         F = matrix(GF_q, l, l)
         for i in range(l):
-            F += S**i * from_int(coefs[i])
+            F += S**i * coefs[i]
         return F
 
-    sk_data = shake_256(seed).digest(2 * o * v * l)  # Overdimensioned
-    coef = []
-    idx = 0
-    i = 0
-    while i < o * v * l:
-        b = sk_data[idx]
-        if q == 16:
-            coef.append(b % 16)
-            coef.append(b // 16)
-            i += 2
-        else:
-            if b < (256 // q) * q:
-                coef.append(b % q)
-                i += 1
-        idx += 1
+    sk_data = shake_256(seed).digest((o * v * l + 1) // 2)
+    coef = expand_gf(sk_data)
     T12 = [gen_a_FqS(coef[l * i:]) for i in range(o * v)]
 
     # Convert to a single matrix
@@ -222,118 +121,40 @@ def expand_T12(seed):
     return T12m
 
 
-# Expand public
-
-def convert_bytes_to_GF(data):
-    # Expand public XOF data
-    if q == 16:
-        res = []
-        for item in data:
-            res.append(from_int(item % 16))
-            res.append(from_int(item // 16))
-        return res
-    else:
-        return [item % q for item in data]
-
-
 def expand_public(seed):
-    # Generate the random part of public key for $q=16$
+    # Generate the random part of public key
     bindata = snova_xof(seed)
-    data = convert_bytes_to_GF(bindata)
+    data = expand_gf(bindata)
 
-    idx = 0
-    Pm11 = []
-    Pm12 = []
-    Pm21 = []
+    n_1 = v**2 * l**2
+    n_2 = v * o * l**2
+    n_12 = m1 * v * l * v * l
+    n_21 = m1 * n * l * v * l
 
-    if pub_reorder:
-        for _ in range(m1):
-            p11 = matrix(GF_q, v * l, v * l)
-            for ni in range(v):
-                for nj in range(v):
-                    for i1 in range(l):
-                        for j1 in range(l):
-                            p11[ni * l + i1, nj * l + j1] = data[idx]
-                            idx += 1
-            Pm11.append(p11)
+    P11 = [matrix(GF_q, v * l, v * l, lambda i1, j1:
+                  data[mi * n_1 + (((i1 // l) * v + (j1 // l)) * l + (i1 % l)) * l + (j1 % l)]) for mi in range(m1)]
 
-            p12 = matrix(GF_q, v * l, o * l)
-            for ni in range(v):
-                for nj in range(o):
-                    for i1 in range(l):
-                        for j1 in range(l):
-                            p12[ni * l + i1, nj * l + j1] = data[idx]
-                            idx += 1
-            Pm12.append(p12)
+    P12 = [matrix(GF_q, v * l, o * l, lambda i1, j1:
+                  data[n_12 + mi * n_2 + (((i1 // l) * o + (j1 // l)) * l + (i1 % l)) * l + (j1 % l)]) for mi in range(m1)]
 
-            p21 = matrix(GF_q, o * l, v * l)
-            for ni in range(o):
-                for nj in range(v):
-                    for i1 in range(l):
-                        for j1 in range(l):
-                            p21[ni * l + i1, nj * l + j1] = data[idx]
-                            idx += 1
-            Pm21.append(p21)
-    else:
-        for _ in range(m1):
-            p11 = matrix(GF_q, v * l, v * l)
-            for ni in range(v):
-                for nj in range(v):
-                    for i1 in range(l):
-                        for j1 in range(l):
-                            p11[ni * l + i1, nj * l + j1] = data[idx]
-                            idx += 1
-            Pm11.append(p11)
-        for _ in range(m1):
-            p12 = matrix(GF_q, v * l, o * l)
-            for ni in range(v):
-                for nj in range(o):
-                    for i1 in range(l):
-                        for j1 in range(l):
-                            p12[ni * l + i1, nj * l + j1] = data[idx]
-                            idx += 1
-            Pm12.append(p12)
-        for _ in range(m1):
-            p21 = matrix(GF_q, o * l, v * l)
-            for ni in range(o):
-                for nj in range(v):
-                    for i1 in range(l):
-                        for j1 in range(l):
-                            p21[ni * l + i1, nj * l + j1] = data[idx]
-                            idx += 1
-            Pm21.append(p21)
+    P21 = [matrix(GF_q, o * l, v * l, lambda i1, j1:
+                  data[n_21 + mi * n_2 + (((i1 // l) * v + (j1 // l)) * l + (i1 % l)) * l + (j1 % l)]) for mi in range(m1)]
 
-    return Pm11, Pm12, Pm21
+    return P11, P12, P21
 
 
 def compress_p22(pub22):
     # Pack the generated public key as bytes
-    pk = bytearray()
-    res = []
-    for mi in range(m1):
-        for ni in range(o):
-            for nj in range(o):
-                for i1 in range(l):
-                    for j1 in range(l):
-                        res.append(pub22[mi][ni * l + i1, nj * l + j1])
-    pk += compress_gf(res, NUMGF_PK)
-    return pk
+    return compress_gf([pub22[mi][ni * l + i1, nj * l + j1] for mi in range(m1) for ni in range(o) for nj in range(o) for i1 in range(l) for j1 in range(l)])
 
 
 def expand_p22(p22bytes):
     # Expand public key
-    data = expand_gf(p22bytes, NUMGF_PK, check=True)
-    P22 = []
-    idx = 0
-    for _ in range(m1):
-        pub22 = matrix(GF_q, o * l, o * l)
-        for ni in range(o):
-            for nj in range(o):
-                for i1 in range(l):
-                    for j1 in range(l):
-                        pub22[ni * l + i1, nj * l + j1] = data[idx]
-                        idx += 1
-        P22.append(pub22)
+    data = expand_gf(p22bytes)
+
+    n_1 = o**2 * l**2
+    P22 = [matrix(GF_q, o * l, o * l, lambda i1, j1:
+                  data[mi * n_1 + (((i1 // l) * o + (j1 // l)) * l + (i1 % l)) * l + (j1 % l)]) for mi in range(m1)]
     return P22
 
 
@@ -343,10 +164,11 @@ def gen_ABQ():
     def create_AB(data, r1, r2):
         # Improve public matrices
         M = matrix(GF_q, r1, r2, lambda i, j: data[i * r2 + j])
-        if ABQ_ALG2 and l == r1 and l == r2:
+
+        if l == r1 and l == r2:
             f1 = 1
             while M.det() == 0 and f1 < q:
-                M += from_int(f1) * S
+                M += GF_q.from_integer(f1) * S
                 f1 += 1
             if f1 == q:
                 raise Exception('f1 == q')
@@ -354,13 +176,8 @@ def gen_ABQ():
 
     NUM_ABQ = o * n_alpha * (r * (r + l) + 2 * l)
     seed = b'SNOVA_ABQ'
-    if l == 2:
-        if o == 17:
-            seed = b'SNOVA_ABQ_2'
-        else:
-            raise Exception('Unsupported ', l, o)
     abqbytes = shake_256(seed).digest(NUM_ABQ)
-    abqdata = convert_bytes_to_GF(abqbytes)
+    abqdata = expand_gf(abqbytes)
 
     A = [create_AB(abqdata[i * r**2:], r, r) for i in range(o * n_alpha)]
     B = [create_AB(abqdata[o * n_alpha * r**2 + i * l * r:], r, l) for i in range(o * n_alpha)]
@@ -372,12 +189,9 @@ def gen_ABQ():
 
 ################################################################
 
-# API functions
-# Generate keypair from seed
-
-
 def genkeys(seed):
-    # Generate Public key
+    # Generate keypair from seed
+
     sk_seed = seed[16:]
     T12 = expand_T12(sk_seed)
 
@@ -393,9 +207,9 @@ def genkeys(seed):
         return seed, pk
 
 
-# Sign message
+def sign(sk, msg, srbdg):
+    salt = srbdg.random_bytes(16)
 
-def sign(sk, msg, salt):
     # Sign message
     sk_seed = sk[16:48]
     T12 = expand_T12(sk_seed)
@@ -426,7 +240,7 @@ def sign(sk, msg, salt):
 
     msg_hash = hash_combined(msg, sk[48:] if HASH_PK else pk_seed, salt)
 
-    num_sign = 0
+    num_sign = -1 if l == 1 else 0
     while True:
         num_sign += 1
         if num_sign == 255:
@@ -434,27 +248,13 @@ def sign(sk, msg, salt):
 
         # Assign values to vinegar variables
         # Vinegar from sk and salt
-
         v_state = shake_256(sk_seed + shake_256(msg).digest(64) + salt + num_sign.to_bytes(1))
-        vinegar_byte = v_state.digest(2 * v * l * r)  # Overdimensioned
-        # vinegar_gf = expand_gf(vinegar_byte, v * l * r)
-        vinegar_gf = []
-        idx = 0
-        i = 0
-        while i < v * l * r:
-            b = vinegar_byte[idx]
-            if q == 16:
-                vinegar_gf.append(from_int(b % 16))
-                vinegar_gf.append(from_int(b // 16))
-                i += 2
-            else:
-                if b < (256 // q) * q:
-                    vinegar_gf.append(from_int(b % q))
-                    i += 1
-            idx += 1
+        vinegar_byte = v_state.digest((v * l * r + 1) // 2)
+        vinegar_gf = expand_gf(vinegar_byte)
         vinegar = matrix(GF_q, v * l, r, lambda i, j: vinegar_gf[i * r + j])
 
         # Compute the vinegar part of the central map
+        S_times_v = otimes(S, v)
         p_vin = [[[vinegar.transpose() * S_times_v**a * P11[mi] * S_times_v**b * vinegar
                    for b in range(l)] for a in range(l)] for mi in range(m1)]
 
@@ -469,7 +269,7 @@ def sign(sk, msg, salt):
                     for b in range(l):
                         pqq += q1[mia][a] * p_vin[mi_prime][a][b] * q2[mia][b]
                 F_vv_mat[mi] += A[mia] * pqq * B[mia]
-        F_vv = [F_vv_mat[mi][i1][j1] for mi in range(o) for j1 in range(l) for i1 in range(r)]
+        F_vv = [F_vv_mat[mi][i1][j1] for mi in range(o) for i1 in range(r) for j1 in range(l)]
 
         # Get msg vinegar part
         msg_vv = vector([msg_hash[idx] - F_vv[idx] for idx in range(o * l * r)])
@@ -482,13 +282,8 @@ def sign(sk, msg, salt):
                 mia = mi * n_alpha + alpha
                 mi_prime = (mi + alpha) % m1
 
-                Q1_v = matrix.block_diagonal([Q1[mia] for _ in range(v)])
-                Q1_o = matrix.block_diagonal([Q1[mia] for _ in range(o)])
-                Q2_v = matrix.block_diagonal([Q2[mia] for _ in range(v)])
-                Q2_o = matrix.block_diagonal([Q2[mia] for _ in range(o)])
-
-                H_1 = Q1_o * (F21[mi_prime] * Q2_v * vinegar) * B[mia]
-                H_2 = A[mia] * (vinegar.transpose() * Q1_v * F12[mi_prime]) * Q2_o
+                H_1 = otimes(Q1[mia], o) * F21[mi_prime] * otimes(Q2[mia], v) * vinegar * B[mia]
+                H_2 = A[mia] * vinegar.transpose() * otimes(Q1[mia], v) * F12[mi_prime] * otimes(Q2[mia], o)
 
                 for i0 in range(o):
                     for i1 in range(l):
@@ -497,7 +292,7 @@ def sign(sk, msg, salt):
                                 for j2 in range(r):
                                     val = H_1[i0 * l + j1, i1] * A[mia][i2, j2] \
                                         + H_2[i2, i0 * l + j1] * B[mia][j2, i1]
-                                    gauss[mi * l * r + i1 * r + i2, i0 * l * r + j1 * r + j2] += val
+                                    gauss[mi * l * r + i2 * l + i1, i0 * l * r + j1 * r + j2] += val
 
         if gauss.det() == 0:
             # print('Try with another vinegar value', num_sign)
@@ -512,17 +307,15 @@ def sign(sk, msg, salt):
 
         break
 
-    return compress_gf(sig_gf, n * l * r) + salt
+    return compress_gf(sig_gf) + salt
 
-
-# Verify signature of message
 
 def verify(pk, sig_bytes, msg):
     # Verify signature of message
 
     # Decode sig
     salt = sig_bytes[-16:]
-    gfsig = expand_gf(sig_bytes[:-16], n * l * r, check=True)
+    gfsig = expand_gf(sig_bytes[:-16])
     if len(gfsig) < n * l * r:
         raise Exception('Verify failed.')
     sig = matrix(GF_q, n * l, r, lambda i, j: gfsig[i * r + j])
@@ -535,6 +328,7 @@ def verify(pk, sig_bytes, msg):
     A, B, q1, q2 = gen_ABQ()
 
     # Whip-up signature
+    S_times_n = otimes(S, n)
     p_sig = [[[sig.transpose() * S_times_n**b * P[mi] * S_times_n**a * sig
                for a in range(l)] for b in range(l)] for mi in range(m1)]
 
@@ -549,7 +343,7 @@ def verify(pk, sig_bytes, msg):
                 for b in range(l):
                     pqq += q1[mia][a] * p_sig[mi_prime][a][b] * q2[mia][b]
             temp[mi] += A[mia] * pqq * B[mia]
-    sig_hash = [temp[mi][i1][j1] for mi in range(o) for j1 in range(l) for i1 in range(r)]
+    sig_hash = [temp[mi][i1][j1] for mi in range(o) for i1 in range(r) for j1 in range(l)]
 
     # Check against expected hash
     msg_hash = hash_combined(msg, shake_256(pk).digest(48) if HASH_PK else pk_seed, salt)
@@ -575,7 +369,6 @@ for count in range(1):
     srbdg = nistrng.rng(seed)
 
     keygen_seed = srbdg.random_bytes(48)
-    salt = srbdg.random_bytes(16)
     mlen = 33 * (count + 1)
     msg = drbg.random_bytes(mlen)
 
@@ -591,7 +384,7 @@ for count in range(1):
         print('sk =', sk.hex().upper())
 
         # Sign
-        sig = sign(sk, msg, salt)
+        sig = sign(sk, msg, srbdg)
         sm = sig + msg
 
         print('smlen =', len(sm))

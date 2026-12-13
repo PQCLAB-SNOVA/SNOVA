@@ -6,7 +6,9 @@
  * Edited #include's to be a single file
  */
 
+#if defined(__GNUC__)
 #pragma GCC diagnostic ignored "-Wunused-function"
+#endif
 
 /*
 The Keccak-p permutations, designed by Guido Bertoni, Joan Daemen, Michaël Peeters and Gilles Van Assche.

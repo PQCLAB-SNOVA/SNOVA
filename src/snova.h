@@ -27,7 +27,11 @@
 #endif
 
 #ifndef SNOVA_alpha
+#if SNOVA_l == 1 && SNOVA_r == 1
+#define SNOVA_alpha 1
+#else
 #define SNOVA_alpha (SNOVA_l * SNOVA_r + 2 * SNOVA_r)
+#endif
 #endif
 
 #if defined(SNOVA_OPT) && SNOVA_OPT == 0
@@ -38,8 +42,10 @@
 #define SNOVA_OPT_NAME opt
 #elif SNOVA_OPT == 11
 #define SNOVA_OPT_NAME neon
-#elif SNOVA_OPT >= 20
+#elif SNOVA_OPT == 20
 #define SNOVA_OPT_NAME avx2
+#elif SNOVA_OPT == 21
+#define SNOVA_OPT_NAME gfni
 #else
 #error "Unsupported SNOVA_OPT"
 #endif
@@ -81,8 +87,8 @@
 #define SNOVA_r2 (SNOVA_r * SNOVA_r)
 #define SNOVA_lr (SNOVA_l * SNOVA_r)
 
-#ifdef SYMMETRIC
-#define NUMGF_PK (SNOVA_m1 * SNOVA_o * SNOVA_l * (SNOVA_o * SNOVA_l + 1) / 2)
+#if SNOVA_l == 1
+#define NUMGF_PK (SNOVA_m1 * (SNOVA_o * (SNOVA_o + 1)) / 2)
 #else
 #define NUMGF_PK (SNOVA_m1 * SNOVA_o * SNOVA_o * SNOVA_l2)
 #endif
@@ -142,6 +148,10 @@
 #define PACK_GF 8
 #define PACK_BYTES 5
 
+#elif SNOVA_q == 256
+#define PACK_GF 1
+#define PACK_BYTES 1
+
 #else
 #error "Parameters not supported"
 #endif
@@ -162,7 +172,7 @@
 #define GF16_HASH (SNOVA_o * SNOVA_l * SNOVA_r)
 #define BYTES_HASH (BYTES_GF(GF16_HASH))
 
-#ifdef SYMMETRIC
+#if SNOVA_l == 1
 #if FIXED_ABQ
 #define NUM_GEN_PUB_GF (SNOVA_m1 * (SNOVA_v * (SNOVA_v + 1) / 2 + SNOVA_v * SNOVA_o) * SNOVA_l2)
 #else
@@ -195,7 +205,7 @@
 typedef struct {
 #if SNOVA_OPT == 5
 	uint8_t _data[BYTES_SK];
-#elif SNOVA_OPT == 20
+#elif SNOVA_OPT >= 20 || SNOVA_OPT == 11
 	uint8_t _data[BYTES_SK + NUM_PUB_GF + (2 * SNOVA_m1 + 1) * SNOVA_o * SNOVA_v * SNOVA_l2 +
 	              SNOVA_o * SNOVA_alpha * (SNOVA_r2 + SNOVA_lr + 2 * SNOVA_l2) + 64];
 #else
@@ -206,9 +216,7 @@ typedef struct {
 #endif
 	uint16_t T12[SNOVA_o * SNOVA_v * SNOVA_l2];
 	uint16_t F21[SNOVA_m1 * SNOVA_o * SNOVA_v * SNOVA_l2];
-#if !defined(SYMMETRIC) || SNOVA_OPT == 0
 	uint16_t F12[SNOVA_m1 * SNOVA_o * SNOVA_v * SNOVA_l2];
-#endif
 #if !FIXED_ABQ || SNOVA_OPT == 0
 	uint16_t Am[SNOVA_o * SNOVA_alpha * SNOVA_r2];
 	uint16_t Bm[SNOVA_o * SNOVA_alpha * SNOVA_lr];
@@ -228,7 +236,7 @@ typedef struct {
 typedef struct {
 #if SNOVA_OPT == 5
 	uint8_t _data[BYTES_PK];
-#elif SNOVA_OPT == 20
+#elif SNOVA_OPT >= 20 || SNOVA_OPT == 11
 #if SNOVA_l == 5
 #define RCT_JOG_NL (SNOVA_n * SNOVA_l)
 #define RCT_JOG_VTL ((RCT_JOG_NL + 31) / 32)
@@ -268,5 +276,54 @@ int SNOVA_NAMESPACE(sign)(const expanded_SK *skx, uint8_t *sig, const uint8_t *d
                           const uint8_t *salt);
 int SNOVA_NAMESPACE(pk_expand)(expanded_PK *pkx, const uint8_t *pk);
 int SNOVA_NAMESPACE(verify)(const expanded_PK *pkx, const uint8_t *sig, const uint8_t *digest, const size_t len_digest);
+
+/**
+ * For the functions that clear the stack, see DEFINE_CLEAR_STACK in the implementations. The whole frame of such a function must
+ * be cleared, as the function that handled the secrets may have left them anywhere in that part of the stack. The array is
+ * aligned to 32 bytes, so its size is rounded up to a multiple of 32, and the stack protector is disabled, as its canary would be
+ * stored above the array. CLEAR_STACK_SAFETY adds 32 bytes to the size.
+ *
+ * The compiler may still leave unused bytes above the array, e.g. clang with -flto. These are not cleared. Clearing up to
+ * __builtin_frame_address(0) is not safe: the function may save the registers of its caller in that part of its frame.
+ */
+#define CLEAR_STACK_SAFETY 32
+#define CLEAR_STACK_SIZE(size) (((size) + CLEAR_STACK_SAFETY + 31) & ~(size_t)31)
+
+#if defined(__has_attribute)
+#if __has_attribute(no_stack_protector)
+#define NO_STACK_PROTECTOR __attribute__((no_stack_protector))
+#endif
+#endif
+#ifndef NO_STACK_PROTECTOR
+#define NO_STACK_PROTECTOR
+#endif
+
+/**
+ * Compiler extensions. GCC and clang (which also defines __GNUC__) get the extensions, MSVC gets its equivalents where these
+ * exist, and other compilers get standard C.
+ *
+ * The constant time barriers (__asm__ statements) are defined in the implementations themselves, as ct_msan.sed rewrites them
+ * there. For other compilers they use SNOVA_CT_ZERO: a volatile zero that the compiler cannot see through. This is weaker than
+ * an empty asm statement, as it costs a memory load, and the protection against compiler-induced branches has only been
+ * verified for GCC and clang.
+ */
+#if defined(__GNUC__)
+#define SNOVA_ATTR_NOINLINE __attribute__((noinline))
+#define SNOVA_FORCE_INLINE inline __attribute__((always_inline))
+#define SNOVA_PRAGMA(x) _Pragma(#x)
+#define SNOVA_UNROLL(n) SNOVA_PRAGMA(GCC unroll n)
+#elif defined(_MSC_VER)
+#define SNOVA_ATTR_NOINLINE __declspec(noinline)
+#define SNOVA_FORCE_INLINE __forceinline
+#define SNOVA_UNROLL(n)
+#else
+#define SNOVA_ATTR_NOINLINE
+#define SNOVA_FORCE_INLINE inline
+#define SNOVA_UNROLL(n)
+#endif
+
+#if !defined(__GNUC__)
+static volatile unsigned char SNOVA_CT_ZERO = 0;
+#endif
 
 #endif

@@ -16,16 +16,22 @@
 
 #include "snova.h"
 
-#ifndef snova_secure_clear
-#if __clang__
+#if defined(__clang__)
 __attribute__((optnone))
-#elif __GNUC__ > 4
+#elif defined(__GNUC__) && __GNUC__ > 4
 __attribute__((optimize("O0")))
 #endif
 void snova_secure_clear(void *ptr, size_t len) {
+#if defined(__GNUC__)
 	memset(ptr, 0, len);
-}
+#else
+	// Other compilers may remove a memset of memory that is not used afterwards
+	volatile uint8_t *p = (volatile uint8_t *)ptr;
+	for (size_t i = 0; i < len; i++) {
+		p[i] = 0;
+	}
 #endif
+}
 
 #include "keccak_opt64.h"
 
@@ -51,13 +57,52 @@ void shake_squeeze(uint8_t *out, size_t outlen, shake_t *instance) {
 	keccak_inc_squeeze(out, outlen, instance->state, instance->state[26]);
 }
 
+
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+/**
+ * One-shot SHAKE256, absorbing and squeezing whole 64-bit lanes
+ */
 void shake256(uint8_t *out, size_t outlen, const uint8_t *in, size_t inlen) {
-	shake_t instance;
-	shake256_init(&instance);
-	shake_absorb(&instance, in, inlen);
-	shake_finalize(&instance);
-	shake_squeeze(out, outlen, &instance);
+	enum { RATE = 136 };
+	uint64_t state[25] = {0};
+	uint64_t lane;
+
+	while (inlen >= RATE) {
+		for (int i = 0; i < RATE / 8; i++) {
+			memcpy(&lane, in + 8 * i, 8);
+			state[i] ^= lane;
+		}
+		KeccakF1600_StatePermute(state);
+		in += RATE;
+		inlen -= RATE;
+	}
+
+	uint8_t block[RATE] = {0};
+	memcpy(block, in, inlen);
+	block[inlen] ^= 0x1F;
+	block[RATE - 1] ^= 0x80;
+	for (int i = 0; i < RATE / 8; i++) {
+		memcpy(&lane, block + 8 * i, 8);
+		state[i] ^= lane;
+	}
+
+	while (outlen > 0) {
+		KeccakF1600_StatePermute(state);
+		size_t len = outlen < RATE ? outlen : RATE;
+		memcpy(out, state, len);
+		out += len;
+		outlen -= len;
+	}
 }
+#else
+void shake256(uint8_t *out, size_t outlen, const uint8_t *in, size_t inlen) {
+	shake_t instance = {0};
+	instance.state[26] = 136;
+	keccak_inc_absorb(instance.state, instance.state[26], in, inlen);
+	keccak_inc_finalize(instance.state, instance.state[26], 0x1F);
+	keccak_inc_squeeze(out, outlen, instance.state, instance.state[26]);
+}
+#endif
 
 /**
  * SNOVA public key expander
@@ -297,7 +342,7 @@ static void snova_pk_expand_gf_block(snova_pkx_impl_t *instance) {
 	for (int idx = 0; idx < STREAM_PAR; idx++) {
 #if STREAM_PAR == 1
 		uint8_t *states8 = (uint8_t *)buffer;
-		for (int iend = 0; iend < 8; iend++) {
+		for (int iend = 0; iend < 4; iend++) {
 			uint8_t block_i = (instance->block >> (8 * iend)) & 0xff;
 			states8[SEED_LENGTH_PUBLIC * STREAM_PAR + idx * 8 + iend] ^= block_i;
 		}

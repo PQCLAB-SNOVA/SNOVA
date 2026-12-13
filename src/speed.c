@@ -56,6 +56,12 @@ uint64_t get_cycles(void) {
 	timespec_get(&time, TIME_UTC);
 	return (int64_t)((time.tv_sec * 1e9 + time.tv_nsec) * CYCLES_PER_NS);
 }
+#elif defined(_MSC_VER)
+#include <intrin.h>
+uint64_t get_cycles(void) {
+	unsigned int aux;
+	return __rdtscp(&aux);
+}
 #else
 uint64_t get_cycles(void) {
 	uint32_t lo = 0, hi = 0;

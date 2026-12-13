@@ -1,31 +1,38 @@
 # Valgrind suppression file for SNOVA
 #
-# Usage example:
-#
-# make clean all P="-DVALGRIND -g"
-# make clean all P="-DVALGRIND -g -DUSE_GFNI=0"
-# valgrind --max-stackframe=6000000 --suppressions=constant_time -s --gen-suppressions=all --log-file=memcheck.log build/speed
+# Usage: make clean ct_valgrind OPT=AVX2
 
 # q=16
 
 {
-   Rejection sampling of vinegar variables, no GFNI
+   Rejection sampling of vinegar variables
    Memcheck:Cond
-   src:snova_opt_16.c:1343
+   src:snova_opt.c:1221
 }
 
 # q=16, AVX2
 
 {
-   Rejection sampling of vinegar variables, no GFNI
+   Rejection sampling of vinegar variables
    Memcheck:Cond
-   src:snova_avx2_16.c:6767
+   src:snova_avx2.c:1901
 }
 
+# q=16, NEON
+
 {
-   Obscure error message on a fixed for loop
+   Rejection sampling of vinegar variables
    Memcheck:Cond
-   src:snova_avx2_16.c:4135
+   src:snova_neon.c:1868
+}
+
+# q=16, GFNI
+# GFNI is not (yet) supported by Valgrind
+
+{
+   Rejection sampling of vinegar variables
+   Memcheck:Cond
+   src:snova_gfni.c:1696
 }
 
 # q=16, memopt
@@ -33,7 +40,7 @@
 {
    Rejection sampling of vinegar variables
    Memcheck:Cond
-   src:snova_memopt_16.c:783
+   src:snova_memopt.c:1207
 }
 
 # q=16, Tiny memopt
@@ -41,7 +48,7 @@
 {
    Rejection sampling of vinegar variables
    Memcheck:Cond
-   src:snova_tinymem_16.c:820
+   src:snova_tinymem.c:1007
 }
 
 # Wrapper
@@ -49,7 +56,7 @@
 {
    Condition depends on the sign return value
    Memcheck:Cond
-   src:sign.c:78
+   src:sign.c:79
 }
 
 # Test tool

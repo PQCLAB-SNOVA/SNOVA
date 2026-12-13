@@ -27,10 +27,8 @@ void snova_pk_expander_squeeze(uint8_t *data, size_t num_bytes, snova_pk_expande
 void snova_pk_expander_goto(snova_pk_expander_t *instance, size_t index);
 void snova_pk_expander_free(snova_pk_expander_t *instance);
 
-void snova_secure_clear(void *ptr, size_t len);
-// #define snova_secure_clear(ptr, len) do { } while (0)
+// Utilities
 
-#define SNOVA_SECURE_CLEAR(x) snova_secure_clear(x, sizeof(x));
-#define SNOVA_SECURE_CLEARI(x) snova_secure_clear(&x, sizeof(x));
+void snova_secure_clear(void *ptr, size_t len);
 
 #endif

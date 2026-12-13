@@ -3,7 +3,17 @@
 /**
  * Reference implementation
  *
- * Copyright (c) 2025 SNOVA TEAM
+ * Not intended for production use:
+ *
+ * - Not resistant to side-channel attacks. The code branches on secret values, for example when it selects the pivots in the
+ *   Gaussian elimination, and it uses secret values as indices into the tables gf_multtab and gf_invtab. This leaks secrets
+ *   through timing and the cache.
+ * - Not thread-safe. The global tables are initialized on first use, guarded by the non-atomic flag first_time. Threads that
+ *   call this implementation concurrently race on the tables, and may compute with tables that are not yet complete.
+ *
+ * Use one of the optimized implementations instead, see README.md.
+ *
+ * Copyright (c) 2026 SNOVA TEAM
  */
 
 #include <stdint.h>
@@ -35,19 +45,19 @@ static inline gf_t gf_add(const gf_t a, const gf_t b) {
 	return gf_addtab[a * SNOVA_q + b];
 }
 
-static inline void gf_set_add(gf_t* a, const gf_t b) {
+static inline void gf_set_add(gf_t *a, const gf_t b) {
 	*a = gf_addtab[*a * SNOVA_q + b];
 }
 
 static inline gf_t gf_sub(const gf_t a, const gf_t b) {
-#if SNOVA_q != 16
+#if SNOVA_q != 16 && SNOVA_q != 256
 	return gf_addtab[a * SNOVA_q + (SNOVA_q - b) % SNOVA_q];
 #else
 	return gf_addtab[a * SNOVA_q + b];
 #endif
 }
 
-static inline void gf_mat_mul(gf_t* a, const gf_t* b, const gf_t* c) {
+static inline void gf_mat_mul(gf_t *a, const gf_t *b, const gf_t *c) {
 	for (int i1 = 0; i1 < SNOVA_l; i1++)
 		for (int j1 = 0; j1 < SNOVA_l; j1++) {
 			gf_t sum = 0;
@@ -58,7 +68,7 @@ static inline void gf_mat_mul(gf_t* a, const gf_t* b, const gf_t* c) {
 		}
 }
 
-static inline void gf_mat_mul_add(gf_t* a, const gf_t* b, const gf_t* c) {
+static inline void gf_mat_mul_add(gf_t *a, const gf_t *b, const gf_t *c) {
 	for (int i1 = 0; i1 < SNOVA_l; i1++)
 		for (int j1 = 0; j1 < SNOVA_l; j1++) {
 			gf_t sum = 0;
@@ -69,7 +79,7 @@ static inline void gf_mat_mul_add(gf_t* a, const gf_t* b, const gf_t* c) {
 		}
 }
 
-static inline void gf_mat_mul_add16(gf_t* a, const uint16_t *b, const gf_t* c) {
+static inline void gf_mat_mul_add16(gf_t *a, const uint16_t *b, const gf_t *c) {
 	for (int i1 = 0; i1 < SNOVA_l; i1++)
 		for (int j1 = 0; j1 < SNOVA_r; j1++) {
 			gf_t sum = 0;
@@ -80,7 +90,7 @@ static inline void gf_mat_mul_add16(gf_t* a, const uint16_t *b, const gf_t* c) {
 		}
 }
 
-static inline void gf_mat_mul_add_lr(gf_t* a, const gf_t* b, const gf_t* c, int ad, int bd, int cd) {
+static inline void gf_mat_mul_add_lr(gf_t *a, const gf_t *b, const gf_t *c, int ad, int bd, int cd) {
 	for (int i1 = 0; i1 < ad; i1++)
 		for (int j1 = 0; j1 < cd; j1++) {
 			gf_t sum = 0;
@@ -91,7 +101,7 @@ static inline void gf_mat_mul_add_lr(gf_t* a, const gf_t* b, const gf_t* c, int 
 		}
 }
 
-static inline gf_t gf_mat_det(gf_t* a) {
+static inline gf_t gf_mat_det(gf_t *a) {
 	gf_t det = 0;
 #if SNOVA_l == 1
 	det = a[0];
@@ -149,10 +159,48 @@ static inline gf_t gf_mat_det(gf_t* a) {
 	return det;
 }
 
+#if SNOVA_q == 16
+// UOV version
+// gf16 := gf2[x] / (x^4+x+1)
+static inline uint8_t gf_q_mul(uint8_t a, uint8_t b) {
+	uint8_t r8 = (a & 1) * b;
+	r8 ^= (a & 2) * b;
+	r8 ^= (a & 4) * b;
+	r8 ^= (a & 8) * b;
+
+	// reduction
+	uint8_t r4 = r8 ^ (((r8 >> 4) & 5) * 3); // x^4 = x+1  , x^6 = x^3 + x^2
+	r4 ^= (((r8 >> 5) & 1) * 6);             // x^5 = x^2 + x
+	return (r4 & 0xf);
+}
+#else
+// UOV version
+// gf256 := gf2[X] / (x^8+x^4+x^3+x+1)
+static inline uint8_t gf_q_mul(uint8_t a, uint8_t b) {
+	uint8_t r = a * (b & 1);
+
+	a = (a << 1) ^ ((a >> 7) * 0x1b);
+	r ^= a * ((b >> 1) & 1);
+	a = (a << 1) ^ ((a >> 7) * 0x1b);
+	r ^= a * ((b >> 2) & 1);
+	a = (a << 1) ^ ((a >> 7) * 0x1b);
+	r ^= a * ((b >> 3) & 1);
+	a = (a << 1) ^ ((a >> 7) * 0x1b);
+	r ^= a * ((b >> 4) & 1);
+	a = (a << 1) ^ ((a >> 7) * 0x1b);
+	r ^= a * ((b >> 5) & 1);
+	a = (a << 1) ^ ((a >> 7) * 0x1b);
+	r ^= a * ((b >> 6) & 1);
+	a = (a << 1) ^ ((a >> 7) * 0x1b);
+	r ^= a * ((b >> 7) & 1);
+	return r;
+}
+#endif
+
 static void init_gf_tables(void) {
 #if SNOVA_q == 16
 	// GF(16)
-	uint8_t F_star[15] = {1, 2, 4, 8, 3, 6, 12, 11, 5, 10, 7, 14, 15, 13, 9};  // Z2[x]/(x^4+x+1)
+	uint8_t F_star[15] = {1, 2, 4, 8, 3, 6, 12, 11, 5, 10, 7, 14, 15, 13, 9}; // Z2[x]/(x^4+x+1)
 	for (int i1 = 0; i1 < 16; i1++) {
 		gf_multtab[i1] = 0;
 		gf_multtab[i1 * SNOVA_q] = 0;
@@ -160,6 +208,16 @@ static void init_gf_tables(void) {
 	for (int i1 = 0; i1 < SNOVA_q - 1; i1++)
 		for (int j1 = 0; j1 < SNOVA_q - 1; j1++) {
 			gf_multtab[F_star[i1] * SNOVA_q + F_star[j1]] = F_star[(i1 + j1) % (SNOVA_q - 1)];
+		}
+
+	for (int i1 = 0; i1 < SNOVA_q; i1++)
+		for (int j1 = 0; j1 < SNOVA_q; j1++) {
+			gf_addtab[i1 * SNOVA_q + j1] = (i1 ^ j1);
+		}
+#elif SNOVA_q == 16 || SNOVA_q == 256
+	for (int i1 = 0; i1 < SNOVA_q; i1++)
+		for (int j1 = 0; j1 < SNOVA_q; j1++) {
+			gf_multtab[i1 * SNOVA_q + j1] = gf_q_mul(i1, j1);
 		}
 
 	for (int i1 = 0; i1 < SNOVA_q; i1++)
@@ -185,8 +243,8 @@ static void init_gf_tables(void) {
 }
 
 // Set the irreducible S matrix
-static void set_S(gf_t* gf_S1) {
-#if SNOVA_q == 16
+void set_S(gf_t *gf_S1) {
+#if SNOVA_q == 16 || SNOVA_q == 256
 	for (int i1 = 0; i1 < SNOVA_l; i1++)
 		for (int j1 = 0; j1 < SNOVA_l; j1++) {
 			gf_S1[i1 * SNOVA_l + j1] = 8 - (i1 + j1);
@@ -249,7 +307,7 @@ static void snova_init(void) {
 /**
  * Utilities
  */
-static void convert_bytes_to_GF(gf_t* gf_array, const uint8_t *byte_array, size_t num) {
+static void convert_bytes_to_GF(gf_t *gf_array, const uint8_t *byte_array, size_t num) {
 #if SNOVA_q != 16
 	for (size_t idx = 0; idx < num; idx++) {
 		gf_array[idx] = byte_array[idx] % SNOVA_q;
@@ -266,7 +324,7 @@ static void convert_bytes_to_GF(gf_t* gf_array, const uint8_t *byte_array, size_
 }
 
 // Used to compress PK (genkey) and SIG(sign)
-static void compress_gf(uint8_t *byte_array, const gf_t* gf_array, size_t num) {
+static void compress_gf(uint8_t *byte_array, const gf_t *gf_array, size_t num) {
 	size_t idx = 0;
 	size_t out_idx = 0;
 	size_t num_bytes = BYTES_GF(num);
@@ -295,7 +353,7 @@ static void compress_gf(uint8_t *byte_array, const gf_t* gf_array, size_t num) {
 }
 
 // Used to expand PK(verify) and SIG(verify)
-static int expand_gf(gf_t* gf_array, const uint8_t *byte_array, size_t num) {
+static int expand_gf(gf_t *gf_array, const uint8_t *byte_array, size_t num) {
 	size_t num_bytes = BYTES_GF(num);
 	size_t idx = 0;
 	size_t out_idx = 0;
@@ -333,47 +391,25 @@ static int expand_gf(gf_t* gf_array, const uint8_t *byte_array, size_t num) {
 }
 
 // Used to compress PK (genkey)
-static void compress_pk(uint8_t *pk, gf_t* P22) {
-#if defined(SYMMETRIC)
+static void compress_pk(uint8_t *pk, gf_t *P22) {
+#if SNOVA_l == 1
 
-#if SNOVA_q == 16
 	// Convert to Upper Triangular
 	for (int mi = 0; mi < SNOVA_m1; ++mi)
-		for (int ni = 0; ni < SNOVA_o; ++ni) {
-			for (int i1 = 0; i1 < SNOVA_l; i1++) {
-				for (int j1 = i1 + 1; j1 < SNOVA_l; j1++) {
-					P22[((mi * SNOVA_o + ni) * SNOVA_o + ni) * SNOVA_l2 + i1 * SNOVA_l + j1] =
-					    P22[((mi * SNOVA_o + ni) * SNOVA_o + ni) * SNOVA_l2 + i1 * SNOVA_l + j1] ^
-					    P22[((mi * SNOVA_o + ni) * SNOVA_o + ni) * SNOVA_l2 + j1 * SNOVA_l + i1];
-				}
-
-				for (int nj = ni + 1; nj < SNOVA_o; ++nj)
-					for (int j1 = 0; j1 < SNOVA_l; j1++) {
-						P22[((mi * SNOVA_o + ni) * SNOVA_o + nj) * SNOVA_l2 + i1 * SNOVA_l + j1] =
-						    P22[((mi * SNOVA_o + ni) * SNOVA_o + nj) * SNOVA_l2 + i1 * SNOVA_l + j1] ^
-						    P22[((mi * SNOVA_o + nj) * SNOVA_o + ni) * SNOVA_l2 + j1 * SNOVA_l + i1];
-					}
+		for (int ni = 0; ni < SNOVA_o; ++ni)
+			for (int nj = ni + 1; nj < SNOVA_o; ++nj) {
+				P22[(mi * SNOVA_o + ni) * SNOVA_o + nj] = P22[(mi * SNOVA_o + ni) * SNOVA_o + nj] ^ P22[(mi * SNOVA_o + nj) * SNOVA_o + ni];
 			}
-		}
-#endif
+
 	gf_t P22c[NUMGF_PK] = {0};
-	gf_t* curval = &P22c[0];
+	gf_t *curval = &P22c[0];
 
-	for (int mi = 0; mi < SNOVA_m1; ++mi)
-		for (int ni = 0; ni < SNOVA_o; ++ni) {
-			for (int i1 = 0; i1 < SNOVA_l; i1++) {
-				for (int j1 = i1; j1 < SNOVA_l; j1++) {
-					*curval = P22[((mi * SNOVA_o + ni) * SNOVA_o + ni) * SNOVA_l2 + i1 * SNOVA_l + j1];
-					curval++;
-				}
-
-				for (int nj = ni + 1; nj < SNOVA_o; ++nj)
-					for (int j1 = 0; j1 < SNOVA_l; j1++) {
-						*curval = P22[((mi * SNOVA_o + ni) * SNOVA_o + nj) * SNOVA_l2 + i1 * SNOVA_l + j1];
-						curval++;
-					}
+	for (int ni = 0; ni < SNOVA_o; ++ni)
+		for (int nj = ni; nj < SNOVA_o; ++nj)
+			for (int mi = 0; mi < SNOVA_m1; ++mi) {
+				*curval = P22[(mi * SNOVA_o + ni) * SNOVA_o + nj];
+				curval++;
 			}
-		}
 
 	compress_gf(pk, P22c, NUMGF_PK);
 #else
@@ -383,36 +419,19 @@ static void compress_pk(uint8_t *pk, gf_t* P22) {
 }
 
 // Used to expand PK(verify)
-static int expand_pk(gf_t* P22, const uint8_t *pk) {
-#if defined(SYMMETRIC)
+static int expand_pk(gf_t *P22, const uint8_t *pk) {
+#if SNOVA_l == 1
 	gf_t P22c[NUMGF_PK] = {0};
-	gf_t* curval = &P22c[0];
+	gf_t *curval = &P22c[0];
 
 	int res = expand_gf(P22c, pk, NUMGF_PK);
 
-	for (int mi = 0; mi < SNOVA_m1; ++mi)
-		for (int ni = 0; ni < SNOVA_o; ++ni)
-			for (int i1 = 0; i1 < SNOVA_l; i1++) {
-				for (int j1 = i1; j1 < SNOVA_l; j1++) {
-#if SNOVA_q == 16
-					P22[((mi * SNOVA_o + ni) * SNOVA_o + ni) * SNOVA_l2 + j1 * SNOVA_l + i1] = 0;
-#else
-					P22[((mi * SNOVA_o + ni) * SNOVA_o + ni) * SNOVA_l2 + j1 * SNOVA_l + i1] = *curval;
-#endif
-					P22[((mi * SNOVA_o + ni) * SNOVA_o + ni) * SNOVA_l2 + i1 * SNOVA_l + j1] = *curval;
-					curval++;
-				}
-
-				for (int nj = ni + 1; nj < SNOVA_o; ++nj)
-					for (int j1 = 0; j1 < SNOVA_l; j1++) {
-						P22[((mi * SNOVA_o + ni) * SNOVA_o + nj) * SNOVA_l2 + i1 * SNOVA_l + j1] = *curval;
-#if SNOVA_q == 16
-						P22[((mi * SNOVA_o + nj) * SNOVA_o + ni) * SNOVA_l2 + j1 * SNOVA_l + i1] = 0;
-#else
-						P22[((mi * SNOVA_o + nj) * SNOVA_o + ni) * SNOVA_l2 + j1 * SNOVA_l + i1] = *curval;
-#endif
-						curval++;
-					}
+	for (int ni = 0; ni < SNOVA_o; ++ni)
+		for (int nj = ni; nj < SNOVA_o; ++nj)
+			for (int mi = 0; mi < SNOVA_m1; ++mi) {
+				P22[(mi * SNOVA_o + nj) * SNOVA_o + ni] = 0;
+				P22[(mi * SNOVA_o + ni) * SNOVA_o + nj] = *curval;
+				curval++;
 			}
 
 	return res;
@@ -425,98 +444,41 @@ static int expand_pk(gf_t* P22, const uint8_t *pk) {
 /**
  * Expand the public key from a seed. Make symmetric
  */
-void expand_public(gf_t* P_matrix, const uint8_t *seed) {
+void expand_public(gf_t *P_matrix, const uint8_t *seed) {
 	uint8_t pk_bytes[NUM_GEN_PUB_BYTES];
 
 	snova_pk_expand(pk_bytes, NUM_GEN_PUB_BYTES, seed, SEED_LENGTH_PUBLIC);
 
-#if defined(SYMMETRIC)
+#if SNOVA_l == 1
+
 	gf_t pk_gf[NUM_GEN_PUB_GF];
 	convert_bytes_to_GF(pk_gf, (uint8_t *)pk_bytes, NUM_GEN_PUB_GF);
 
-	// Make symmetric
-	gf_t* P11 = P_matrix;
-	gf_t* P12 = P_matrix + SNOVA_m1 * SNOVA_v * SNOVA_v * SNOVA_l2;
-	gf_t* P21 = P_matrix + SNOVA_m1 * SNOVA_v * SNOVA_n * SNOVA_l2;
-	gf_t* abq = P21 + SNOVA_m1 * SNOVA_o * SNOVA_v * SNOVA_l2;
+	// Make upper triangular
+	gf_t *P11 = P_matrix;
+	gf_t *P12 = P_matrix + SNOVA_m1 * SNOVA_v * SNOVA_v * SNOVA_l2;
+	gf_t *P21 = P_matrix + SNOVA_m1 * SNOVA_v * SNOVA_n * SNOVA_l2;
 
-	gf_t* curval = &pk_gf[0];
+	memset(P11, 0, NUM_PUB_GF);
 
-	for (int mi = 0; mi < SNOVA_m1; ++mi)
-		for (int ni = 0; ni < SNOVA_v; ++ni) {
-			for (int i1 = 0; i1 < SNOVA_l; i1++)
-				for (int j1 = i1; j1 < SNOVA_l; j1++) {
-#if SNOVA_q == 16
-					P11[((mi * SNOVA_v + ni) * SNOVA_v + ni) * SNOVA_l2 + j1 * SNOVA_l + i1] = 0;
-#else
-					P11[((mi * SNOVA_v + ni) * SNOVA_v + ni) * SNOVA_l2 + j1 * SNOVA_l + i1] = *curval;
-#endif
-					P11[((mi * SNOVA_v + ni) * SNOVA_v + ni) * SNOVA_l2 + i1 * SNOVA_l + j1] = *curval;
-					curval++;
-				}
+	gf_t *curval = &pk_gf[0];
 
-			for (int nj = ni + 1; nj < SNOVA_v; ++nj)
-				for (int i1 = 0; i1 < SNOVA_l; i1++)
-					for (int j1 = 0; j1 < SNOVA_l; j1++) {
-#if SNOVA_q == 16
-						P11[((mi * SNOVA_v + nj) * SNOVA_v + ni) * SNOVA_l2 + j1 * SNOVA_l + i1] = 0;
-#else
-						P11[((mi * SNOVA_v + nj) * SNOVA_v + ni) * SNOVA_l2 + j1 * SNOVA_l + i1] = *curval;
-#endif
-						P11[((mi * SNOVA_v + ni) * SNOVA_v + nj) * SNOVA_l2 + i1 * SNOVA_l + j1] = *curval;
-						curval++;
-					}
+	for (int ni = 0; ni < SNOVA_v; ++ni)
+		for (int nj = ni; nj < SNOVA_v; ++nj)
+			for (int mi = 0; mi < SNOVA_m1; ++mi) {
+				P11[(mi * SNOVA_v + nj) * SNOVA_v + ni] = 0;
+				P11[(mi * SNOVA_v + ni) * SNOVA_v + nj] = *curval;
+				curval++;
+			}
 
-			for (int nj = 0; nj < SNOVA_o; ++nj)
-				for (int i1 = 0; i1 < SNOVA_l; i1++)
-					for (int j1 = 0; j1 < SNOVA_l; j1++) {
-						P12[((mi * SNOVA_v + ni) * SNOVA_o + nj) * SNOVA_l2 + i1 * SNOVA_l + j1] = *curval;
-#if SNOVA_q == 16
-						P21[((mi * SNOVA_o + nj) * SNOVA_v + ni) * SNOVA_l2 + j1 * SNOVA_l + i1] = 0;
-#else
-						P21[((mi * SNOVA_o + nj) * SNOVA_v + ni) * SNOVA_l2 + j1 * SNOVA_l + i1] = *curval;
-#endif
-						curval++;
-					}
-		}
+	for (int ni = 0; ni < SNOVA_v; ++ni)
+		for (int nj = 0; nj < SNOVA_o; ++nj)
+			for (int mi = 0; mi < SNOVA_m1; ++mi) {
+				P12[(mi * SNOVA_v + ni) * SNOVA_o + nj] = *curval;
+				P21[(mi * SNOVA_o + nj) * SNOVA_v + ni] = 0;
+				curval++;
+			}
 
-	for (int idx = 0; idx < SNOVA_o * SNOVA_alpha * (SNOVA_r2 + SNOVA_lr + 2 * SNOVA_l); idx++) {
-		abq[idx] = curval[idx];
-	}
-#elif PUB_REORDER
-	uint8_t pk_gf[NUM_GEN_PUB_GF];
-	convert_bytes_to_GF(pk_gf, (uint8_t *)pk_bytes, NUM_GEN_PUB_GF);
-
-	gf_t* P11 = P_matrix;
-	gf_t* P12 = P_matrix + SNOVA_m1 * SNOVA_v * SNOVA_v * SNOVA_l2;
-	gf_t* P21 = P_matrix + SNOVA_m1 * SNOVA_v * SNOVA_n * SNOVA_l2;
-	gf_t* curval = &pk_gf[0];
-
-	for (int mi = 0; mi < SNOVA_m1; ++mi) {
-		for (int ni = 0; ni < SNOVA_v; ++ni)
-			for (int nj = 0; nj < SNOVA_v; ++nj)
-				for (int i1 = 0; i1 < SNOVA_l; i1++)
-					for (int j1 = 0; j1 < SNOVA_l; j1++) {
-						P11[((mi * SNOVA_v + ni) * SNOVA_v + nj) * SNOVA_l2 + i1 * SNOVA_l + j1] = *curval;
-						curval++;
-					}
-
-		for (int ni = 0; ni < SNOVA_v; ++ni)
-			for (int nj = 0; nj < SNOVA_o; ++nj)
-				for (int i1 = 0; i1 < SNOVA_l; i1++)
-					for (int j1 = 0; j1 < SNOVA_l; j1++) {
-						P12[((mi * SNOVA_v + ni) * SNOVA_o + nj) * SNOVA_l2 + i1 * SNOVA_l + j1] = *curval;
-						curval++;
-					}
-
-		for (int ni = 0; ni < SNOVA_o; ++ni)
-			for (int nj = 0; nj < SNOVA_v; ++nj)
-				for (int i1 = 0; i1 < SNOVA_l; i1++)
-					for (int j1 = 0; j1 < SNOVA_l; j1++) {
-						P21[((mi * SNOVA_o + ni) * SNOVA_v + nj) * SNOVA_l2 + i1 * SNOVA_l + j1] = *curval;
-						curval++;
-					}
-	}
 #else
 	convert_bytes_to_GF(P_matrix, (uint8_t *)pk_bytes, NUM_GEN_PUB_GF);
 #endif
@@ -534,13 +496,16 @@ static void hash_combined(uint8_t *hash_out, const uint8_t *digest, const size_t
 	shake_absorb(&state, digest, len_digest);
 	shake_absorb(&state, salt, BYTES_SALT);
 	shake_finalize(&state);
-	shake_squeeze(hash_out, BYTES_HASH, &state);
+
+	uint8_t sign_hashb[BYTES_HASH];
+	shake_squeeze(sign_hashb, BYTES_HASH, &state);
+	expand_gf(hash_out, sign_hashb, GF16_HASH);
 }
 
 /**
  * Improve q and calculate Q matrix
  */
-static inline void gen_a_FqS(gf_t* Qm, gf_t* q) {
+static inline void gen_a_FqS(gf_t *Qm, gf_t *q) {
 #if ROUND2_T12
 	if (!q[SNOVA_l - 1]) {
 		q[SNOVA_l - 1] = SNOVA_q - (q[0] + (q[0] == 0));
@@ -556,7 +521,7 @@ static inline void gen_a_FqS(gf_t* Qm, gf_t* q) {
 	}
 }
 
-static inline void gen_a_FqS_sec(gf_t* Qm, gf_t* q) {
+static inline void gen_a_FqS_sec(gf_t *Qm, gf_t *q) {
 #if ROUND2_T12
 	if (!q[SNOVA_l - 1]) {
 		q[SNOVA_l - 1] = SNOVA_q - (q[0] + (q[0] == 0));
@@ -577,7 +542,7 @@ static inline void gen_a_FqS_sec(gf_t* Qm, gf_t* q) {
  */
 #define REJECTION_LIMIT ((256 / SNOVA_q) * SNOVA_q)
 #define SK_BLOCK_SIZE 32
-static void expand_T12(gf_t* T12, const uint8_t *seed) {
+static void expand_T12(gf_t *T12, const uint8_t *seed) {
 	gf_t T12coef[SNOVA_o * SNOVA_v * SNOVA_l];
 	gf_t sk_data[SK_BLOCK_SIZE];
 	shake_t state;
@@ -595,7 +560,10 @@ static void expand_T12(gf_t* T12, const uint8_t *seed) {
 			idx = 0;
 		}
 
-#if SNOVA_q != 16
+#if SNOVA_q == 256
+		T12coef[t_idx] = sk_data[idx];
+		t_idx++;
+#elif SNOVA_q != 16
 		// Rejection sampling
 		if (sk_data[idx] < REJECTION_LIMIT) {
 			T12coef[t_idx] = sk_data[idx] % SNOVA_q;
@@ -611,15 +579,22 @@ static void expand_T12(gf_t* T12, const uint8_t *seed) {
 		idx++;
 	}
 
+#if SNOVA_l == 1
+	for (size_t i1 = 0; i1 < SNOVA_o; i1++)
+		for (size_t j1 = 0; j1 < SNOVA_v; j1++) {
+			gen_a_FqS_sec(&T12[(j1 * SNOVA_o + i1) * SNOVA_l2], &T12coef[(i1 * SNOVA_v + j1) * SNOVA_l]);
+		}
+#else
 	for (size_t i1 = 0; i1 < SNOVA_o * SNOVA_v; i1++) {
 		gen_a_FqS_sec(&T12[i1 * SNOVA_l2], &T12coef[i1 * SNOVA_l]);
 	}
+#endif
 }
 
 /**
  * Ensure that a matrix is invertible by adding multiples of S
  */
-static inline void be_invertible_by_add_aS(gf_t* mat, const gf_t* orig, const int l1, const int l2) {
+static inline void be_invertible_by_add_aS(gf_t *mat, const gf_t *orig, const int l1, const int l2) {
 	memcpy(mat, orig, l1 * l2);
 #if ABQ_ALG2
 	if ((l1 == SNOVA_l) && (l2 == SNOVA_l))
@@ -643,10 +618,10 @@ static inline void be_invertible_by_add_aS(gf_t* mat, const gf_t* orig, const in
 /**
  * Use last part of the P matrix to establish ABQ
  */
-static void gen_ABQ(gf_t* A, gf_t* Am, gf_t* Bm, gf_t* Q1m, gf_t* Q2m) {
-	gf_t* B = A + SNOVA_o * SNOVA_alpha * SNOVA_r2;
-	gf_t* q1 = B + SNOVA_o * SNOVA_alpha * SNOVA_lr;
-	gf_t* q2 = q1 + SNOVA_o * SNOVA_alpha * SNOVA_l;
+static void gen_ABQ(gf_t *A, gf_t *Am, gf_t *Bm, gf_t *Q1m, gf_t *Q2m) {
+	gf_t *B = A + SNOVA_o * SNOVA_alpha * SNOVA_r2;
+	gf_t *q1 = B + SNOVA_o * SNOVA_alpha * SNOVA_lr;
+	gf_t *q2 = q1 + SNOVA_o * SNOVA_alpha * SNOVA_l;
 
 	for (size_t idx = 0; idx < SNOVA_o * SNOVA_alpha; idx++) {
 		be_invertible_by_add_aS(&Am[idx * SNOVA_r2], &A[idx * SNOVA_r2], SNOVA_r, SNOVA_r);
@@ -663,6 +638,12 @@ static void gen_ABQ(gf_t* A, gf_t* Am, gf_t* Bm, gf_t* Q1m, gf_t* Q2m) {
 uint8_t fixed_abq[SNOVA_o * SNOVA_alpha * (SNOVA_r2 + SNOVA_lr + 2 * SNOVA_l)] = {0};
 
 static void gen_fixed_ABQ(const char *abq_seed) {
+#if SNOVA_l == 1 && SNOVA_r == 1
+	(void)abq_seed;
+	for (int i1 = 0; i1 < SNOVA_o * SNOVA_alpha * (SNOVA_r2 + SNOVA_lr + 2 * SNOVA_l); i1++) {
+		fixed_abq[i1] = 1;
+	}
+#else
 	uint8_t rng_out[SNOVA_o * SNOVA_alpha * (SNOVA_r2 + SNOVA_lr + 2 * SNOVA_l)] = {0};
 
 	shake256(rng_out, SNOVA_o * SNOVA_alpha * (SNOVA_r2 + SNOVA_lr + 2 * SNOVA_l), (uint8_t *)abq_seed, strlen(abq_seed));
@@ -670,14 +651,14 @@ static void gen_fixed_ABQ(const char *abq_seed) {
 
 #if !ROUND2_T12
 	// Check if q1 and q2 are always non zero
-	gf_t* aptr = fixed_abq;
-	gf_t* q1 = aptr + SNOVA_o * SNOVA_alpha * (SNOVA_r2 + SNOVA_lr);
-	gf_t* q2 = q1 + SNOVA_o * SNOVA_alpha * SNOVA_l;
+	gf_t *aptr = fixed_abq;
+	gf_t *q1 = aptr + SNOVA_o * SNOVA_alpha * (SNOVA_r2 + SNOVA_lr);
+	gf_t *q2 = q1 + SNOVA_o * SNOVA_alpha * SNOVA_l;
 
-	for (int i1 = 0 ; i1 < SNOVA_o * SNOVA_alpha; i1++) {
+	for (int i1 = 0; i1 < SNOVA_o * SNOVA_alpha; i1++) {
 		uint32_t sum1 = 0;
 		uint32_t sum2 = 0;
-		for (int j1 = 0 ; j1 < SNOVA_l; j1 ++) {
+		for (int j1 = 0; j1 < SNOVA_l; j1++) {
 			sum1 |= q1[i1 * SNOVA_l + j1];
 			sum2 |= q2[i1 * SNOVA_l + j1];
 		}
@@ -689,6 +670,7 @@ static void gen_fixed_ABQ(const char *abq_seed) {
 			}
 		}
 	}
+#endif
 #endif
 }
 #endif
@@ -719,9 +701,9 @@ int SNOVA_NAMESPACE(genkeys)(uint8_t *pk, uint8_t *sk, const uint8_t *seed) {
 	/**
 	 * Calculate F12 matrix, use P11
 	 */
-	gf_t* P11 = P_matrix;
-	gf_t* P12 = P_matrix + SNOVA_m1 * SNOVA_v * SNOVA_v * SNOVA_l2;
-	gf_t* P21 = P_matrix + SNOVA_m1 * SNOVA_v * SNOVA_n * SNOVA_l2;
+	gf_t *P11 = P_matrix;
+	gf_t *P12 = P_matrix + SNOVA_m1 * SNOVA_v * SNOVA_v * SNOVA_l2;
+	gf_t *P21 = P_matrix + SNOVA_m1 * SNOVA_v * SNOVA_n * SNOVA_l2;
 	gf_t F12[SNOVA_m1 * SNOVA_v * SNOVA_o * SNOVA_l2] = {0};
 
 	for (int i1 = 0; i1 < SNOVA_m1; i1++) {
@@ -771,7 +753,7 @@ int SNOVA_NAMESPACE(genkeys)(uint8_t *pk, uint8_t *sk, const uint8_t *seed) {
 		}
 	}
 
-#if SNOVA_q != 16
+#if SNOVA_q != 16 && SNOVA_q != 256
 	// Negate P22
 	for (int i1 = 0; i1 < SNOVA_m1 * SNOVA_o * SNOVA_o * SNOVA_l2; i1++) {
 		P22[i1] = (SNOVA_q - P22[i1]) % SNOVA_q;
@@ -795,7 +777,7 @@ int SNOVA_NAMESPACE(genkeys)(uint8_t *pk, uint8_t *sk, const uint8_t *seed) {
 /**
  * Dummy sk_expand.
  */
-int SNOVA_NAMESPACE(sk_expand)(expanded_SK* skx, const uint8_t *sk) {
+int SNOVA_NAMESPACE(sk_expand)(expanded_SK *skx, const uint8_t *sk) {
 	memset(skx, 0, sizeof(expanded_SK));
 	memcpy(skx, sk, BYTES_SK);
 
@@ -805,7 +787,7 @@ int SNOVA_NAMESPACE(sk_expand)(expanded_SK* skx, const uint8_t *sk) {
 /**
  * Reference version of Sign. Deterministic using the salt provided
  */
-int SNOVA_NAMESPACE(sign)(const expanded_SK* skx, uint8_t *sig, const uint8_t *digest, const size_t len_digest,
+int SNOVA_NAMESPACE(sign)(const expanded_SK *skx, uint8_t *sig, const uint8_t *digest, const size_t len_digest,
                           const uint8_t *salt) {
 	if (first_time) {
 		snova_init();
@@ -823,9 +805,9 @@ int SNOVA_NAMESPACE(sign)(const expanded_SK* skx, uint8_t *sig, const uint8_t *d
 	/**
 	 * Calculate F12, F21
 	 */
-	gf_t* P11 = P_matrix;
-	gf_t* P12 = P_matrix + SNOVA_m1 * SNOVA_v * SNOVA_v * SNOVA_l2;
-	gf_t* P21 = P_matrix + SNOVA_m1 * SNOVA_v * SNOVA_n * SNOVA_l2;
+	gf_t *P11 = P_matrix;
+	gf_t *P12 = P_matrix + SNOVA_m1 * SNOVA_v * SNOVA_v * SNOVA_l2;
+	gf_t *P21 = P_matrix + SNOVA_m1 * SNOVA_v * SNOVA_n * SNOVA_l2;
 
 	gf_t F21[SNOVA_m1 * SNOVA_o * SNOVA_v * SNOVA_l2] = {0};
 
@@ -869,38 +851,34 @@ int SNOVA_NAMESPACE(sign)(const expanded_SK* skx, uint8_t *sig, const uint8_t *d
 	gf_t Q1[SNOVA_o * SNOVA_alpha * SNOVA_l2];
 	gf_t Q2[SNOVA_o * SNOVA_alpha * SNOVA_l2];
 
-	gf_t* aptr = P_matrix + SNOVA_m1 * (SNOVA_v * SNOVA_v + 2 * SNOVA_v * SNOVA_o) * SNOVA_l2;
-	gf_t* q1 = aptr + SNOVA_o * SNOVA_alpha * (SNOVA_r2 + SNOVA_lr);
-	gf_t* q2 = q1 + SNOVA_o * SNOVA_alpha * SNOVA_l;
+	gf_t *aptr = P_matrix + SNOVA_m1 * (SNOVA_v * SNOVA_v + 2 * SNOVA_v * SNOVA_o) * SNOVA_l2;
+	gf_t *q1 = aptr + SNOVA_o * SNOVA_alpha * (SNOVA_r2 + SNOVA_lr);
+	gf_t *q2 = q1 + SNOVA_o * SNOVA_alpha * SNOVA_l;
 
 #if FIXED_ABQ
 	memcpy(aptr, fixed_abq, sizeof(fixed_abq));
 #endif
 	gen_ABQ(aptr, Am, Bm, Q1, Q2);
 
-	// Calculate message has of size l^2o
+	// Calculate message hash of size o * l * r
 	gf_t hash_in_GF16[GF16_HASH];
-
-	uint8_t sign_hashb[BYTES_HASH];
 #if HASH_PK
-	hash_combined(sign_hashb, digest, len_digest, seed + SEED_LENGTH_PUBLIC + SEED_LENGTH_PRIVATE, salt);
+	hash_combined(hash_in_GF16, digest, len_digest, seed + SEED_LENGTH_PUBLIC + SEED_LENGTH_PRIVATE, salt);
 #else
-	hash_combined(sign_hashb, digest, len_digest, seed, salt);
+	hash_combined(hash_in_GF16, digest, len_digest, seed, salt);
 #endif
-	expand_gf(hash_in_GF16, sign_hashb, GF16_HASH);
 
 	// Find a solution for T.X
 	gf_t gauss[SNOVA_o * SNOVA_lr][SNOVA_o * SNOVA_lr + 1];
 	gf_t solution[SNOVA_o * SNOVA_lr] = {0};
 	gf_t signature_in_GF[SNOVA_n * SNOVA_lr] = {0};
 	int flag_redo = 1;
-	uint8_t num_sign = 0;
+	uint8_t num_sign = SNOVA_l > 1;
 
 	do {
 		memset(gauss, 0, sizeof(gauss));
-		num_sign++;
 		if (num_sign == 255) {
-			// Probability of getting here is about q^{-255}
+			// Probability of getting here is about q^{-254}
 			memset(sig, 0, BYTES_SIGNATURE);
 			return -1;
 		}
@@ -912,10 +890,11 @@ int SNOVA_NAMESPACE(sign)(const expanded_SK* skx, uint8_t *sig, const uint8_t *d
 
 		shake256_init(&v_instance);
 		shake_absorb(&v_instance, seed + SEED_LENGTH_PUBLIC, SEED_LENGTH_PRIVATE);
-		shake_absorb(&v_instance, digest, BYTES_DIGEST);
+		shake_absorb(&v_instance, digest, len_digest);
 		shake_absorb(&v_instance, salt, BYTES_SALT);
 		shake_absorb(&v_instance, &num_sign, 1);
 		shake_finalize(&v_instance);
+		num_sign++;
 
 		size_t b_idx = SK_BLOCK_SIZE;
 		size_t t_idx = 0;
@@ -926,7 +905,10 @@ int SNOVA_NAMESPACE(sign)(const expanded_SK* skx, uint8_t *sig, const uint8_t *d
 				b_idx = 0;
 			}
 
-#if SNOVA_q != 16
+#if SNOVA_q == 256
+			signature_in_GF[t_idx] = vinegar_in_byte[b_idx];
+			t_idx++;
+#elif SNOVA_q != 16
 			// Rejection sampling
 			if (vinegar_in_byte[b_idx] < REJECTION_LIMIT) {
 				signature_in_GF[t_idx] = vinegar_in_byte[b_idx] % SNOVA_q;
@@ -1028,7 +1010,7 @@ int SNOVA_NAMESPACE(sign)(const expanded_SK* skx, uint8_t *sig, const uint8_t *d
 				    gf_sub(hash_in_GF16[mi * SNOVA_lr + i1], Fvv_in_GF16Matrix[mi * SNOVA_lr + i1]);
 			}
 
-		// Whipped F21
+		// Whipped F21 and F12
 		gf_t whipped_F21[SNOVA_m1 * SNOVA_l * SNOVA_o * SNOVA_lr] = {0};
 		gf_t whipped_F12[SNOVA_m1 * SNOVA_l * SNOVA_o * SNOVA_lr] = {0};
 
@@ -1195,7 +1177,7 @@ int SNOVA_NAMESPACE(sign)(const expanded_SK* skx, uint8_t *sig, const uint8_t *d
 /**
  * PK expansion.
  */
-int SNOVA_NAMESPACE(pk_expand)(expanded_PK* pkx, const uint8_t *pk) {
+int SNOVA_NAMESPACE(pk_expand)(expanded_PK *pkx, const uint8_t *pk) {
 	if (first_time) {
 		snova_init();
 	}
@@ -1212,9 +1194,9 @@ int SNOVA_NAMESPACE(pk_expand)(expanded_PK* pkx, const uint8_t *pk) {
 	gf_t P_matrix[NUM_PUB_GF];
 	gf_t P22[SNOVA_m1 * SNOVA_o * SNOVA_o * SNOVA_l2];
 
-	gf_t* P11 = P_matrix;
-	gf_t* P12 = P_matrix + SNOVA_m1 * SNOVA_v * SNOVA_v * SNOVA_l2;
-	gf_t* P21 = P_matrix + SNOVA_m1 * SNOVA_v * SNOVA_n * SNOVA_l2;
+	gf_t *P11 = P_matrix;
+	gf_t *P12 = P_matrix + SNOVA_m1 * SNOVA_v * SNOVA_v * SNOVA_l2;
+	gf_t *P21 = P_matrix + SNOVA_m1 * SNOVA_v * SNOVA_n * SNOVA_l2;
 
 	if (expand_pk(P22, pk + SEED_LENGTH_PUBLIC)) {
 		return -1;
@@ -1253,10 +1235,10 @@ int SNOVA_NAMESPACE(pk_expand)(expanded_PK* pkx, const uint8_t *pk) {
 	/**
 	 * Create AB matrices, improve q
 	 */
-	gf_t* A = P_matrix + (SNOVA_m1 * (SNOVA_n * SNOVA_n - SNOVA_o * SNOVA_o)) * SNOVA_l2;
-	gf_t* B = A + SNOVA_o * SNOVA_alpha * SNOVA_r2;
-	gf_t* q1 = B + SNOVA_o * SNOVA_alpha * SNOVA_lr;
-	gf_t* q2 = q1 + SNOVA_o * SNOVA_alpha * SNOVA_l;
+	gf_t *A = P_matrix + (SNOVA_m1 * (SNOVA_n * SNOVA_n - SNOVA_o * SNOVA_o)) * SNOVA_l2;
+	gf_t *B = A + SNOVA_o * SNOVA_alpha * SNOVA_r2;
+	gf_t *q1 = B + SNOVA_o * SNOVA_alpha * SNOVA_lr;
+	gf_t *q2 = q1 + SNOVA_o * SNOVA_alpha * SNOVA_l;
 
 #if FIXED_ABQ
 	memcpy(A, fixed_abq, sizeof(fixed_abq));
@@ -1285,7 +1267,7 @@ int SNOVA_NAMESPACE(pk_expand)(expanded_PK* pkx, const uint8_t *pk) {
 /**
  * Reference version of verify.
  */
-int SNOVA_NAMESPACE(verify)(const expanded_PK* pkx, const uint8_t *sig, const uint8_t *digest, const size_t len_digest) {
+int SNOVA_NAMESPACE(verify)(const expanded_PK *pkx, const uint8_t *sig, const uint8_t *digest, const size_t len_digest) {
 	if (first_time) {
 		snova_init();
 	}
@@ -1376,15 +1358,13 @@ int SNOVA_NAMESPACE(verify)(const expanded_PK* pkx, const uint8_t *sig, const ui
 	/**
 	 * Check hashes
 	 */
-	uint8_t signed_bytes[BYTES_HASH];
 	uint8_t signed_gf[GF16_HASH] = {0};
 	const uint8_t *salt = sig + BYTES_SIGNATURE - BYTES_SALT;
 #if HASH_PK
-	hash_combined(signed_bytes, digest, len_digest, pkx->pk_hash, salt);
+	hash_combined(signed_gf, digest, len_digest, pkx->pk_hash, salt);
 #else
-	hash_combined(signed_bytes, digest, len_digest, pkx->pk_seed, salt);
+	hash_combined(signed_gf, digest, len_digest, pkx->pk_seed, salt);
 #endif
-	expand_gf(signed_gf, signed_bytes, GF16_HASH);
 
 	int result = 0;
 	for (int i = 0; i < GF16_HASH; ++i) {

@@ -4,3 +4,4 @@ avx2
 gfni
 mem
 tiny
+neon

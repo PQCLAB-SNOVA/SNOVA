@@ -1,17 +1,17 @@
 commons:
-  - name: snova_avx2_16
+  - name: snova_avx2
     folder_name: .
-    sources: LICENSE src/snova.h liboqs/symmetric.h src/snova_avx2_16.c liboqs/snova_oqs.c
+    sources: LICENSE src/snova.h src/abq/abq_avx2.h liboqs/symmetric.h src/snova_avx2.c liboqs/snova_oqs.c
     include_only: true
-  - name: snova_opt_16
+  - name: snova_neon
     folder_name: .
-    sources: LICENSE src/snova.h liboqs/symmetric.h src/snova_opt_16.c liboqs/snova_oqs.c
+    sources: LICENSE src/snova.h src/abq/abq_avx2.h liboqs/symmetric.h src/snova_neon.c liboqs/snova_oqs.c
     include_only: true
-  - name: snova_opt_16_2
+  - name: snova_opt
     folder_name: .
-    sources: LICENSE src/snova.h liboqs/symmetric.h src/snova_opt_16_2.c liboqs/snova_oqs.c
+    sources: LICENSE src/snova.h src/abq_snova.h src/abq/abq_opt.h liboqs/symmetric.h src/snova_opt.c liboqs/snova_oqs.c
     include_only: true
-  - name: snova_memopt_16
+  - name: snova_memopt
     folder_name: .
-    sources: LICENSE src/snova.h src/abq_snova.h liboqs/symmetric.h src/snova_memopt_16.c liboqs/snova_oqs.c
+    sources: LICENSE src/snova.h src/abq_snova.h liboqs/symmetric.h src/snova_memopt.c liboqs/snova_oqs.c
     include_only: true
