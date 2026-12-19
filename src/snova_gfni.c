@@ -74,13 +74,22 @@ static inline void compress_gf(uint8_t *byte_array, const uint8_t *gf_array, siz
 
 static inline void hash_combined(uint8_t *hash_out, const uint8_t *digest, const size_t len_digest, const uint8_t *pk_seed,
                                  const uint8_t *salt) {
-	shake_t state;
-	shake256_init(&state);
-	shake_absorb(&state, pk_seed, BYTES_PK_HASH);
-	shake_absorb(&state, digest, len_digest);
-	shake_absorb(&state, salt, BYTES_SALT);
-	shake_finalize(&state);
-	shake_squeeze(hash_out, BYTES_HASH, &state);
+	if (len_digest == BYTES_DIGEST) {
+		// The usual digest length. The one-shot SHAKE256 is faster
+		uint8_t data[BYTES_PK_HASH + BYTES_DIGEST + BYTES_SALT];
+		memcpy(data, pk_seed, BYTES_PK_HASH);
+		memcpy(data + BYTES_PK_HASH, digest, BYTES_DIGEST);
+		memcpy(data + BYTES_PK_HASH + BYTES_DIGEST, salt, BYTES_SALT);
+		shake256(hash_out, BYTES_HASH, data, sizeof(data));
+	} else {
+		shake_t state;
+		shake256_init(&state);
+		shake_absorb(&state, pk_seed, BYTES_PK_HASH);
+		shake_absorb(&state, digest, len_digest);
+		shake_absorb(&state, salt, BYTES_SALT);
+		shake_finalize(&state);
+		shake_squeeze(hash_out, BYTES_HASH, &state);
+	}
 }
 
 /**

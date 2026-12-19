@@ -9,10 +9,11 @@ In each of these directories, the following commands are available:
 ```bash
 make clean kat speed
 make speed
+make stack
 make digest
 ```
 
-The `make clean kat speed` command removes previous build artifacts, generates the Known Answer Tests (KATs), and compiles and runs the performance benchmarks. Once the benchmarks have been built, `make speed` runs them again without displaying the build output. The `make digest` command generates the KAT digests.
+The `make clean kat speed` command removes previous build artifacts, generates the Known Answer Tests (KATs), and compiles and runs the performance benchmarks. Once the benchmarks have been built, `make speed` runs them again without displaying the build output. The `make stack` command measures the stack usage in bytes of KeyGen, Sign and Verify. The `make digest` command generates the KAT digests.
 
 Generating the directories requires Python 3. Building SNOVA in each directory requires only a C compiler and `make`, and for `neon` also the OpenSSL library; `make digest` also requires the `openssl` command-line tool.
 

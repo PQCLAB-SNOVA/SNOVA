@@ -29,7 +29,6 @@ aes = False
 
 n = v + o
 n_alpha = l * r + 2 * r
-HASH_PK = l > 2
 
 GF_q = galois.GF(16)
 
@@ -213,10 +212,7 @@ def genkeys(seed):
     P22 = [-(T12.T @ (P11[mi] @ T12 + P12[mi]) + P21[mi] @ T12) for mi in range(m1)]
 
     pk = pk_seed + compress_p22(P22)
-    if HASH_PK:
-        return seed + shake_256(pk).digest(48), pk
-    else:
-        return seed, pk
+    return seed + shake_256(pk if l > 2 else pk[:1024]).digest(48), pk
 
 
 def sign(sk, msg, salt):
@@ -249,7 +245,7 @@ def sign(sk, msg, salt):
         Q1.append(q1mat)
         Q2.append(q2mat)
 
-    msg_hash = hash_combined(msg, sk[48:] if HASH_PK else pk_seed, salt)
+    msg_hash = hash_combined(msg, sk[48:], salt)
 
     num_sign = 0
     while True:
@@ -356,7 +352,7 @@ def verify(pk, sig_bytes, msg):
     sig_hash = [temp[mi][i1][j1] for mi in range(o) for j1 in range(l) for i1 in range(r)]
 
     # Check against expected hash
-    msg_hash = hash_combined(msg, shake_256(pk).digest(48) if HASH_PK else pk_seed, salt)
+    msg_hash = hash_combined(msg, shake_256(pk if l > 2 else pk[:1024]).digest(48), salt)
 
     if msg_hash != sig_hash:
         raise Exception('Verify failed')

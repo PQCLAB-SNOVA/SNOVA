@@ -88,7 +88,10 @@ CT_WRAP(ct_gfaffine_256, __m256i, _mm256_gf2p8affine_epi64_epi8(a, b, 0),
         _mm256_or_si256(CT_NONZERO_256(sa, 8), CT_NONZERO_256(sb, 64)))
 CT_WRAP(ct_gfaffine_128, __m128i, _mm_gf2p8affine_epi64_epi8(a, b, 0),
         _mm_or_si128(CT_NONZERO_128(sa, 8), CT_NONZERO_128(sb, 64)))
+CT_WRAP(ct_gfaffineinv_256, __m256i, _mm256_gf2p8affineinv_epi64_epi8(a, b, 0),
+        _mm256_or_si256(CT_NONZERO_256(sa, 8), CT_NONZERO_256(sb, 64)))
 
+#undef _mm256_gf2p8affineinv_epi64_epi8
 #undef _mm256_gf2p8affine_epi64_epi8
 #undef _mm_gf2p8affine_epi64_epi8
 #define _mm256_gf2p8mul_epi8(a, b) ct_gfmul_256(a, b)
@@ -96,6 +99,8 @@ CT_WRAP(ct_gfaffine_128, __m128i, _mm_gf2p8affine_epi64_epi8(a, b, 0),
 // The constant is public, and does not affect the shadow
 #define _mm256_gf2p8affine_epi64_epi8(a, b, c) _mm256_xor_si256(ct_gfaffine_256(a, b), _mm256_set1_epi8((char)(c)))
 #define _mm_gf2p8affine_epi64_epi8(a, b, c) _mm_xor_si128(ct_gfaffine_128(a, b), _mm_set1_epi8((char)(c)))
+#define _mm256_gf2p8affineinv_epi64_epi8(a, b, c) \
+    _mm256_xor_si256(ct_gfaffineinv_256(a, b), _mm256_set1_epi8((char)(c)))
 #endif
 
 #endif

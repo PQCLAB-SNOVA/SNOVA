@@ -239,7 +239,7 @@ int main(void) {
 #ifdef DETAILS
 		printf("%s", CRYPTO_ALGNAME);
 #else
-		printf("%s & %d & %d & %d", CRYPTO_ALGNAME, CRYPTO_PUBLICKEYBYTES, CRYPTO_SECRETKEYBYTES, CRYPTO_BYTES);
+		printf("%s &\t %d & %d & %d", CRYPTO_ALGNAME, CRYPTO_PUBLICKEYBYTES, CRYPTO_SECRETKEYBYTES, CRYPTO_BYTES);
 #endif
 	} else {
 		printf("\nFAIL!!\n\n%s & %d & %d & %d", CRYPTO_ALGNAME, CRYPTO_PUBLICKEYBYTES, CRYPTO_SECRETKEYBYTES, CRYPTO_BYTES);
@@ -249,11 +249,11 @@ int main(void) {
 	printf(" & avg.");
 #endif
 
-	printf(" & ");
+	printf(" &\t ");
 	print_number(SUMMARY(t0, test_n));
-	printf(" & ");
+	printf(" &\t ");
 	print_number(SUMMARY(t1, test_n));
-	printf(" & ");
+	printf(" &\t ");
 	print_number(SUMMARY(t2, test_n));
 
 #ifdef DETAILS
@@ -282,7 +282,7 @@ int main(void) {
 		print_number(cycles7 / test_n);
 	}
 
-	printf(" \\\\\n");
+	printf("  \\\\\n");
 
 	return 0;
 }

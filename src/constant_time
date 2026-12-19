@@ -7,7 +7,7 @@
 {
    Rejection sampling of vinegar variables
    Memcheck:Cond
-   src:snova_opt.c:1221
+   src:snova_opt.c:1220
 }
 
 # q=16, AVX2
@@ -15,7 +15,7 @@
 {
    Rejection sampling of vinegar variables
    Memcheck:Cond
-   src:snova_avx2.c:1901
+   src:snova_avx2.c:1910
 }
 
 # q=16, NEON
@@ -32,7 +32,7 @@
 {
    Rejection sampling of vinegar variables
    Memcheck:Cond
-   src:snova_gfni.c:1696
+   src:snova_gfni.c:1705
 }
 
 # q=16, memopt
@@ -56,7 +56,7 @@
 {
    Condition depends on the sign return value
    Memcheck:Cond
-   src:sign.c:79
+   src:sign.c:86
 }
 
 # Test tool

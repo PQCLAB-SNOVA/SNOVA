@@ -26,6 +26,10 @@
 #endif
 #endif
 
+#if SNOVA_OPT
+_Static_assert(SNOVA_q == 16, "Unsupported q");
+#endif
+
 #ifndef SNOVA_alpha
 #if SNOVA_l == 1 && SNOVA_r == 1
 #define SNOVA_alpha 1
@@ -58,7 +62,7 @@
 #define FIXED_ABQ 1
 #endif
 #ifndef HASH_PK
-#define HASH_PK (SNOVA_l > 2)
+#define HASH_PK 1
 #endif
 #ifndef ROUND2_T12
 #define ROUND2_T12 0
@@ -172,6 +176,12 @@
 #define GF16_HASH (SNOVA_o * SNOVA_l * SNOVA_r)
 #define BYTES_HASH (BYTES_GF(GF16_HASH))
 
+#if SNOVA_l > 2
+#define BUFF_BYTES BYTES_PK
+#else
+#define BUFF_BYTES 1024
+#endif
+
 #if SNOVA_l == 1
 #if FIXED_ABQ
 #define NUM_GEN_PUB_GF (SNOVA_m1 * (SNOVA_v * (SNOVA_v + 1) / 2 + SNOVA_v * SNOVA_o) * SNOVA_l2)
@@ -279,9 +289,9 @@ int SNOVA_NAMESPACE(verify)(const expanded_PK *pkx, const uint8_t *sig, const ui
 
 /**
  * For the functions that clear the stack, see DEFINE_CLEAR_STACK in the implementations. The whole frame of such a function must
- * be cleared, as the function that handled the secrets may have left them anywhere in that part of the stack. The array is
- * aligned to 32 bytes, so its size is rounded up to a multiple of 32, and the stack protector is disabled, as its canary would be
- * stored above the array. CLEAR_STACK_SAFETY adds 32 bytes to the size.
+ * be cleared, as the function that handled the secrets may have left them anywhere in that part of the stack. Some implementations
+ * align the array to 32 bytes, so its size is rounded up to a multiple of 32. The stack protector is disabled, as its canary would
+ * be stored above the array. CLEAR_STACK_SAFETY adds 32 bytes to the size.
  *
  * The compiler may still leave unused bytes above the array, e.g. clang with -flto. These are not cleared. Clearing up to
  * __builtin_frame_address(0) is not safe: the function may save the registers of its caller in that part of its frame.

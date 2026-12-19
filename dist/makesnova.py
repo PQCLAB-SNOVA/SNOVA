@@ -33,6 +33,7 @@ gen_sources = [
     'sign.c',
     'snova.h',
     'speed.c',
+    'stack.c',
     'symmetric.h',
 ]
 
@@ -80,7 +81,7 @@ def write_top_makefile(target):
     names = [name for _, _, name in instance_names()]
     with open(target + '/Makefile', 'w') as mf:
         mf.write('MAKEFLAGS += --no-print-directory\n\nall: kat\n\ndigest:\n\t@sh digests.sh\n\n')
-        for rule, prefix in [('kat', ''), ('speed', '@'), ('clean', '')]:
+        for rule, prefix in [('kat', ''), ('speed', '@'), ('stack', '@'), ('clean', '')]:
             mf.write(f'\n{rule}:\n')
             for name in names:
                 mf.write(f'\t{prefix}make -C {name} {rule}\n')
