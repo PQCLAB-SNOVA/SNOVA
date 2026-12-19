@@ -5,6 +5,8 @@
 #   TUNE  target for -mtune (default ARCH), e.g. cortex-a76
 #   P     extra compiler flags, e.g. SNOVA parameters
 #   LIBS  extra libraries, e.g. -lcrypto
+#
+# Targets: kat, speed, stack (stack usage), ct_msan, ct_valgrind and clean. The default is kat and speed.
 
 ARCH ?= native
 TUNE ?= $(ARCH)
@@ -63,7 +65,7 @@ OBJS += build/rng.o build/sign.o build/aes.o
 HDRS = api.h rng.h symmetric.h snova.h snova_params.h
 # LIBS = -lcrypto
 
-.PHONY: all clean kat speed ct_msan ct_valgrind
+.PHONY: all clean kat speed stack ct_msan ct_valgrind
 
 all: kat speed
 
@@ -87,6 +89,16 @@ kat: build/PQCgenKAT_sign
 
 speed: build/speed
 	@./build/speed
+
+# Stack usage of the NIST API functions. With -z now the dynamic linker does not use the stack during the measurement.
+# The linkers of macOS and Windows do not support this option.
+STACK_LDFLAGS = $(shell echo 'int main(void) { return 0; }' | $(CC) -x c - -Wl,-z,now -o /dev/null 2>/dev/null && echo -Wl,-z,now)
+
+build/stack: $(OBJS) build/stack.o
+	$(CC) $(CFLAGS) -pthread $(STACK_LDFLAGS) -o $@ $^ $(LIBS)
+
+stack: build/stack
+	@./build/stack
 
 # Constant time test using the clang MemorySanitizer. See ct_msan.c
 CT_CC = clang

@@ -8,7 +8,6 @@
  * Copyright (c) 2026 SNOVA TEAM
  */
 
-#include <stdalign.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -23,7 +22,7 @@
 /**
  * Clear the stack that was used by a function that handles secrets. Clearing the variables is not sufficient, as the compiler
  * also stores copies of secrets in the stack frame, e.g. when it runs out of registers.
- *
+ * Do not align the array: GCC for AArch64 can then leave unused bytes above it, which are not cleared.
  * The function must not be inlined and must be called from a small wrapper, right after the noinline function that handles the
  * secrets, such that the function that is defined here uses the same part of the stack. Here size is the total size of all
  * arrays of the function and of the functions it calls, and STACK_MARGIN is for everything else: scalar variables, spilled
@@ -36,7 +35,7 @@
 #define SNOVA_NOINLINE static SNOVA_ATTR_NOINLINE
 #define DEFINE_CLEAR_STACK(name, size)                                         \
 	SNOVA_NOINLINE NO_STACK_PROTECTOR void name(void) {                        \
-		alignas(32) uint8_t stack[CLEAR_STACK_SIZE((size) + STACK_MARGIN)];    \
+		uint8_t stack[CLEAR_STACK_SIZE((size) + STACK_MARGIN)];                \
 		snova_secure_clear(stack, sizeof(stack));                              \
 	}
 

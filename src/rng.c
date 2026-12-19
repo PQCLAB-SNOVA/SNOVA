@@ -19,6 +19,10 @@ intended to be used in any situation where a failure could cause risk of injury 
 NIST employees is not subject to copyright protection within the United States.
 */
 
+/**
+ * Changed by the SNOVA team, December 2026: clear secrets from the stack after use.
+ */
+
 #include "rng.h"
 
 #if 0
@@ -28,9 +32,32 @@ NIST employees is not subject to copyright protection within the United States.
 #endif
 #include <string.h>
 
+#include "snova.h"
+#include "symmetric.h"
+
 AES256_CTR_DRBG_struct DRBG_ctx;
 
 void AES256_ECB(unsigned char *key, unsigned char *ctr, unsigned char *buffer);
+
+/*
+ Clear the stack that was used by one of the functions *_impl. Clearing only the local variables is not sufficient: the compiler can
+ store copies elsewhere in the stack frame, and AES256_ECB can leave the key schedule, from which the output can be calculated.
+
+ STACK_RNG must be larger than the stack usage of these functions including AES256_ECB, which depends on the AES that is used.
+ */
+#if defined(USE_OPENSSL)
+#define STACK_RNG 4096
+#elif defined(__AVX2__) && defined(__AES__)
+#define STACK_RNG 512
+#else
+#define STACK_RNG 1536
+#endif
+
+// Do not align the array, as this can leave unused bytes above it that are not cleared
+static SNOVA_ATTR_NOINLINE NO_STACK_PROTECTOR void clear_stack_rng(void) {
+	unsigned char stack[CLEAR_STACK_SIZE(STACK_RNG)];
+	snova_secure_clear(stack, sizeof(stack));
+}
 
 /*
  seedexpander_init()
@@ -70,7 +97,7 @@ int seedexpander_init(AES_XOF_struct* ctx, unsigned char *seed, unsigned char *d
     x    - returns the XOF data
     xlen - number of bytes to return
  */
-int seedexpander(AES_XOF_struct* ctx, unsigned char *x, unsigned long xlen) {
+static SNOVA_ATTR_NOINLINE int seedexpander_impl(AES_XOF_struct* ctx, unsigned char *x, unsigned long xlen) {
 	unsigned long offset;
 
 	if (x == NULL) {
@@ -113,6 +140,13 @@ int seedexpander(AES_XOF_struct* ctx, unsigned char *x, unsigned long xlen) {
 	return RNG_SUCCESS;
 }
 
+int seedexpander(AES_XOF_struct* ctx, unsigned char *x, unsigned long xlen) {
+	int res = seedexpander_impl(ctx, x, xlen);
+	clear_stack_rng();
+
+	return res;
+}
+
 #if 0
 void handleErrors(void) {
 	ERR_print_errors_fp(stderr);
@@ -146,9 +180,8 @@ void AES256_ECB(unsigned char *key, unsigned char *ctr, unsigned char *buffer) {
 }
 #endif
 
-void randombytes_init(unsigned char *entropy_input, unsigned char *personalization_string, int security_strength) {
+static SNOVA_ATTR_NOINLINE void randombytes_init_impl(unsigned char *entropy_input, unsigned char *personalization_string) {
 	unsigned char seed_material[48];
-	(void)security_strength;
 
 	memcpy(seed_material, entropy_input, 48);
 	if (personalization_string)
@@ -158,12 +191,26 @@ void randombytes_init(unsigned char *entropy_input, unsigned char *personalizati
 	memset(DRBG_ctx.Key, 0x00, 32);
 	memset(DRBG_ctx.V, 0x00, 16);
 	AES256_CTR_DRBG_Update(seed_material, DRBG_ctx.Key, DRBG_ctx.V);
+}
+
+void randombytes_init(unsigned char *entropy_input, unsigned char *personalization_string, int security_strength) {
+	(void)security_strength;
+
+	randombytes_init_impl(entropy_input, personalization_string);
+	clear_stack_rng();
+
+	// Keep this last. It prevents a tail call to clear_stack_rng, which would then use a different part of the stack
 	DRBG_ctx.reseed_counter = 1;
 }
 
-int randombytes(unsigned char *x, unsigned long long xlen) {
+static SNOVA_ATTR_NOINLINE int randombytes_impl(unsigned char *x, unsigned long long xlen) {
 	unsigned char block[16];
 	int i = 0;
+
+	// Without randombytes_init, the output would be the same in every process
+	if (DRBG_ctx.reseed_counter == 0) {
+		return RNG_NOT_SEEDED;
+	}
 
 	while (xlen > 0) {
 		// increment V
@@ -189,6 +236,13 @@ int randombytes(unsigned char *x, unsigned long long xlen) {
 	DRBG_ctx.reseed_counter++;
 
 	return RNG_SUCCESS;
+}
+
+int randombytes(unsigned char *x, unsigned long long xlen) {
+	int res = randombytes_impl(x, xlen);
+	clear_stack_rng();
+
+	return res;
 }
 
 void AES256_CTR_DRBG_Update(unsigned char *provided_data, unsigned char *Key, unsigned char *V) {

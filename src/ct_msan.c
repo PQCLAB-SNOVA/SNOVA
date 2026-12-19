@@ -72,7 +72,7 @@ CT_NO_MSAN static void read_source_line(char *text, int size, const char *file, 
 	if (!fp) {
 		return;
 	}
-	char buf[512];
+	char buf[512] = "";
 	for (int i = 0; i < line_no; i++) {
 		if (!fgets(buf, sizeof(buf), fp)) {
 			buf[0] = 0;
@@ -84,17 +84,14 @@ CT_NO_MSAN static void read_source_line(char *text, int size, const char *file, 
 	snprintf(text, size, "%s", buf + strspn(buf, " \t"));
 }
 
+CT_NO_MSAN static int has_suffix(const char *text, const char *suffix) {
+	size_t len = strlen(text);
+	size_t n = strlen(suffix);
+	return len >= n && !strcmp(text + len - n, suffix);
+}
+
 CT_NO_MSAN static int is_accepted(const char *file, const char *func, const char *text) {
-	static const char *const suffixes[] = {"_sign", "sign_impl"};
-	size_t len = strlen(func);
-	int in_sign = 0;
-	for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
-		size_t n = strlen(suffixes[i]);
-		if (len >= n && !strcmp(func + len - n, suffixes[i])) {
-			in_sign = 1;
-		}
-	}
-	if (!in_sign) {
+	if (!has_suffix(func, "_sign") && !has_suffix(func, "sign_impl")) {
 		return 0;
 	}
 	for (size_t i = 0; i < sizeof(accepted) / sizeof(accepted[0]); i++) {
@@ -336,6 +333,15 @@ static int check_tainted(const char *name, const uint8_t *ptr, size_t size) {
 	return num != 0;
 }
 
+// Returns non-zero if the function failed. Its result is public, even if MSan considers it to be secret.
+static int check_result(const char *name, int res) {
+	__msan_unpoison(&res, sizeof(res));
+	if (res) {
+		printf("  FAILED: %s returned %d\n", name, res);
+	}
+	return res != 0;
+}
+
 #define TEXT_LEN 64
 
 static uint8_t pk[BYTES_PK];
@@ -373,9 +379,7 @@ int main(void) {
 		// Key generation. The public key is public, including its hash in the secret key.
 		__msan_poison(seed + SEED_LENGTH_PUBLIC, SEED_LENGTH_PRIVATE);
 		res = SNOVA_NAMESPACE(genkeys)(pk, sk, seed);
-		__msan_unpoison(&res, sizeof(res));
-		if (res) {
-			printf("  FAILED: genkeys returned %d\n", res);
+		if (check_result("genkeys", res)) {
 			fail = 1;
 			break;
 		}
@@ -383,9 +387,7 @@ int main(void) {
 		fail |= check_tainted("secret key", sk + SEED_LENGTH_PUBLIC, SEED_LENGTH_PRIVATE);
 		__msan_unpoison(pk, sizeof(pk));
 		__msan_unpoison(sk, SEED_LENGTH_PUBLIC);
-#if HASH_PK
 		__msan_unpoison(sk + SEED_LENGTH_PUBLIC + SEED_LENGTH_PRIVATE, BYTES_PK_HASH);
-#endif
 
 		// Sign. The salt is secret until the signature is published, as in sign.c.
 		__msan_poison(salt, sizeof(salt));
@@ -394,17 +396,13 @@ int main(void) {
 #else
 		const expanded_SK *pskx = &skx;
 		res = SNOVA_NAMESPACE(sk_expand)(&skx, sk);
-		__msan_unpoison(&res, sizeof(res));
-		if (res) {
-			printf("  FAILED: sk_expand returned %d\n", res);
+		if (check_result("sk_expand", res)) {
 			fail = 1;
 			break;
 		}
 #endif
 		res = SNOVA_NAMESPACE(sign)(pskx, sig, digest, BYTES_DIGEST, salt);
-		__msan_unpoison(&res, sizeof(res));
-		if (res) {
-			printf("  FAILED: sign returned %d\n", res);
+		if (check_result("sign", res)) {
 			fail = 1;
 			break;
 		}
@@ -416,6 +414,7 @@ int main(void) {
 		const expanded_PK *ppkx = (const expanded_PK *)pk;
 #else
 		const expanded_PK *ppkx = &pkx;
+		// The result is not unpoisoned here, as it must not depend on a secret
 		res = SNOVA_NAMESPACE(pk_expand)(&pkx, pk);
 		if (res) {
 			printf("  FAILED: pk_expand returned %d\n", res);

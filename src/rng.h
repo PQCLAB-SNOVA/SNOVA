@@ -22,12 +22,12 @@ NIST employees is not subject to copyright protection within the United States.
 #ifndef rng_h
 #define rng_h
 
-#include <stdio.h>
 
 #define RNG_SUCCESS 0
 #define RNG_BAD_MAXLEN -1
 #define RNG_BAD_OUTBUF -2
 #define RNG_BAD_REQ_LEN -3
+#define RNG_NOT_SEEDED -4
 
 typedef struct {
 	unsigned char buffer[16];

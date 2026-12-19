@@ -595,7 +595,7 @@ NEON_INLINE void matmul_pub(uint8_t *res, size_t res_s, const uint16_t *idx, siz
  * The function must not be inlined and must be called from a small wrapper, such that the function that is defined here uses
  * the same part of the stack. Here size is the total size of all arrays of the function and of the functions it calls, and
  * STACK_MARGIN is for everything else. The vector registers are cleared first, as these may be saved to the stack too.
- *
+ * Do not align the array: GCC for AArch64 can then leave unused bytes above it, which are not cleared.
  * CLEAR_REGS clears the general purpose and SIMD registers that are not preserved by a function call when the function returns.
  * Requires GCC 11 or clang 15. CLEAR_VREGS clears all 32 NEON registers. The lower halves of v8 - v15 are preserved by
  * function calls, so these are restored to the values of the caller, which hold no secrets.
@@ -627,7 +627,7 @@ NEON_INLINE void matmul_pub(uint8_t *res, size_t res_s, const uint16_t *idx, siz
 #define DEFINE_CLEAR_STACK(name, size)                                        \
     NEON_NOINLINE CLEAR_REGS NO_STACK_PROTECTOR void name(void)               \
     {                                                                         \
-        alignas(32) uint8_t stack[CLEAR_STACK_SIZE((size) + STACK_MARGIN)];   \
+        uint8_t stack[CLEAR_STACK_SIZE((size) + STACK_MARGIN)];               \
         CLEAR_VREGS                                                           \
         snova_secure_clear(stack, sizeof(stack));                             \
     }

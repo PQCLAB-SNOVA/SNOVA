@@ -6,7 +6,7 @@ This directory contains the official C implementations of the SNOVA signature sc
 
 Building SNOVA requires only a C compiler and `make`. OpenSSL is optional, except for `OPT=NEON`, which uses it for AES (see [Symmetric Primitives](#symmetric-primitives)).
 
-The primary target platform is Linux on x86 with GCC. Other platforms and compilers should work, but performance may vary, and they may not provide the same level of resistance to side-channel attacks.
+The primary target platform is Linux on x86 with GCC and optimization `-O2` or `-O3`. Other platforms and compilers should work, but performance may vary, and they may not provide the same level of resistance to side-channel attacks.
 
 The SNOVA parameters are defined in `snova_params.h` and can be overridden on the `make` command line. For example:
 
@@ -16,7 +16,7 @@ make clean all P="-D SNOVA_v=38 -D SNOVA_o=5 -D SNOVA_q=16 -D SNOVA_l=4 -D SNOVA
 
 When `SNOVA_q` is given on the command line, `snova_params.h` is not used at all, so the command line must also set `SNOVA_NAME`, which determines the name of the KAT files.
 
-The optimized implementations (OPT, NEON, AVX2, GFNI, MEM and TINYMEM) use precomputed tables and support only the recommended parameter sets; other parameters fail to compile with "Unsupported parameters". The reference implementation (`OPT=REF`) supports any parameters.
+The optimized implementations (OPT, NEON, AVX2, GFNI, MEM and TINYMEM) use precomputed tables and support only the recommended parameter sets; other parameters fail to compile with "Unsupported parameters". The reference implementation (`OPT=REF`) also supports other parameters.
 
 By default, the public key is expanded with SHAKE. To use AES-CTR instead, add `-D AESCTR`:
 
@@ -52,6 +52,16 @@ make clean all CC=aarch64-linux-gnu-gcc ARCH=armv8.2-a TUNE=cortex-a76
 
 `speed.c` reports cycles on ARM by assuming a fixed clock of 2.4 GHz (see `CYCLES_PER_NS`).
 
+### Stack Usage
+
+`make stack` measures the stack usage in bytes of the NIST API functions KeyGen, Sign and Verify. It works on any system with POSIX threads and GCC or clang. It takes the same options as the other targets:
+
+```bash
+make clean stack OPT=MEM P="-D SNOVA_v=27 -D SNOVA_o=4 -D SNOVA_q=16 -D SNOVA_l=4 -D SNOVA_r=6 -D SNOVA_m1=5 -D SNOVA_NAME=SNOVA_I_B"
+```
+
+The output is a single table row: the name, the word `stack`, and the stack usage in bytes of KeyGen, Sign and Verify. Each figure is the largest over 12 keys and messages. See [`stack.c`](stack.c) for the method, and [`BENCHMARKS.md`](../BENCHMARKS.md) for the results for all parameter sets.
+
 ## Symmetric Primitives
 
 The distribution includes implementations of AES and SHAKE. Alternatively, AES can be provided by OpenSSL, which may perform better on platforms without AVX2 support. `OPT=NEON` always uses OpenSSL; for the other variants, enable it with:
@@ -63,15 +73,6 @@ make clean all P="-D USE_OPENSSL" LIBS=-lcrypto
 ## Side-Channel Attacks
 
 The optimized implementations (OPT, NEON, AVX2, GFNI, MEM and TINYMEM) are designed to run in constant time: no branch or memory address depends on secret data. This is supported only at `-O2` and `-O3`. At other optimization levels (`-O0`, `-O1` and `-Os`), the compiler may generate secret-dependent branches or memory accesses, and the constant-time tests are expected to report them. The reference implementation (`OPT=REF`) is not constant time and is not protected against side-channel attacks. Use it only for testing.
-
-### Scope
-
-The protection covers side channels that can be observed by software: timing, cache and other microarchitectural attacks that depend on branches and memory addresses. The implementations contain no countermeasures against physical attacks:
-
-- **Power and electromagnetic analysis.** No values are masked. For example, the secret matrix T12 is multiplied by the oil values, which are part of the signature.
-- **Fault injection.** The vinegar values are not checked, and signatures are not verified before they are returned. Published fault attacks on SNOVA recover the secret key from a few dozen faulty signatures ([Banegas and Villanueva-Polanco, ePrint 2024/1883](https://eprint.iacr.org/2024/1883)).
-
-Applications that must resist physical attacks, for example on embedded devices or smart cards, need additional countermeasures.
 
 ### Constant-Time Tests
 
@@ -122,7 +123,7 @@ The `randombytes` function in `rng.c`, which is used by the wrappers in `sign.c`
 
 ## Compatibility with Round 2 SNOVA
 
-Round 3 expanded the SNOVA parameter space and changed the recommended parameter sets. The core algorithm is the same as in Round 2, but Round 3 also uses fixed ABQ matrices, adds a hash of the public key to the secret key, and changes how T12 is generated. The Round 2 Known Answer Test (KAT) files can still be reproduced by using the corresponding Round 2 parameters and options that revert these changes (`FIXED_ABQ=0`, `HASH_PK=0` and `ROUND2_T12=1`). For example:
+Round 3 expanded the SNOVA parameter space and changed the recommended parameter sets. The core algorithm is the same as in Round 2, but Round 3 also uses fixed ABQ matrices, adds a hash of the public key to the secret key, and changes how T12 is generated. The Round 2 Known Answer Test (KAT) files can still be reproduced by using the corresponding Round 2 parameters and options that revert these changes (`FIXED_ABQ=0`, `HASH_PK=0` and `ROUND2_T12=1`). Only the reference implementation (`OPT=REF`) supports these options. For example:
 
 ```bash
 make clean kat OPT=REF P="-D SNOVA_v=24 -D SNOVA_o=5 -D SNOVA_q=16 -D SNOVA_l=4 -D SNOVA_r=4 -D SNOVA_m1=5 -D SNOVA_alpha=20 -D FIXED_ABQ=0 -D HASH_PK=0 -D ROUND2_T12=1 -D SNOVA_NAME=SNOVA_24_5_4_SHAKE"

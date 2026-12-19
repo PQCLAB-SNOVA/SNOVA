@@ -69,13 +69,20 @@ void AES256_ECB(unsigned char *key, unsigned char *ctr, unsigned char *buffer) {
 
 int AES128_CTR(unsigned char *data, size_t num_bytes, const unsigned char *input, size_t inputByteLen) {
 	(void)inputByteLen;
+	static const unsigned char iv[16] = {0};
 	EVP_CIPHER_CTX* context;
 	int len;
 
 	memset(data, 0, num_bytes);
-	context = EVP_CIPHER_CTX_new();
-	EVP_EncryptInit_ex(context, EVP_aes_128_ctr(), NULL, input, NULL);
-	EVP_EncryptUpdate(context, data, &len, data, num_bytes);
+	if (!(context = EVP_CIPHER_CTX_new())) {
+		handleErrors();
+	}
+	if (1 != EVP_EncryptInit_ex(context, EVP_aes_128_ctr(), NULL, input, iv)) {
+		handleErrors();
+	}
+	if (1 != EVP_EncryptUpdate(context, data, &len, data, num_bytes)) {
+		handleErrors();
+	}
 	EVP_CIPHER_CTX_free(context);
 
 	return 0;
@@ -102,6 +109,8 @@ int AES128_CTR(unsigned char *data, size_t num_bytes, const unsigned char *input
 
 #include <stdint.h>
 #include <stdlib.h>
+
+#include "symmetric.h"
 
 // #include "oqs_common.h"
 /**
@@ -252,7 +261,8 @@ typedef enum {
  */
 static void OQS_MEM_secure_free(void *ptr, size_t len) {
 	if (ptr != NULL) {
-		memset(ptr, 0, len);
+		// The compiler can remove a memset before free
+		snova_secure_clear(ptr, len);
 		free(ptr);  // IGNORE free-check
 	}
 }

@@ -579,16 +579,9 @@ static void expand_T12(gf_t *T12, const uint8_t *seed) {
 		idx++;
 	}
 
-#if SNOVA_l == 1
-	for (size_t i1 = 0; i1 < SNOVA_o; i1++)
-		for (size_t j1 = 0; j1 < SNOVA_v; j1++) {
-			gen_a_FqS_sec(&T12[(j1 * SNOVA_o + i1) * SNOVA_l2], &T12coef[(i1 * SNOVA_v + j1) * SNOVA_l]);
-		}
-#else
 	for (size_t i1 = 0; i1 < SNOVA_o * SNOVA_v; i1++) {
 		gen_a_FqS_sec(&T12[i1 * SNOVA_l2], &T12coef[i1 * SNOVA_l]);
 	}
-#endif
 }
 
 /**
@@ -599,7 +592,7 @@ static inline void be_invertible_by_add_aS(gf_t *mat, const gf_t *orig, const in
 #if ABQ_ALG2
 	if ((l1 == SNOVA_l) && (l2 == SNOVA_l))
 		if (gf_mat_det(mat) == 0) {
-			for (gf_t f1 = 1; f1 < SNOVA_q; f1++) {
+			for (int f1 = 1; f1 < SNOVA_q; f1++) {
 #if SNOVA_l > 1
 				for (int i1 = 0; i1 < SNOVA_l2; i1++) {
 					gf_set_add(&mat[i1], gf_mult(f1, gf_S[SNOVA_l2 + i1]));
@@ -768,7 +761,7 @@ int SNOVA_NAMESPACE(genkeys)(uint8_t *pk, uint8_t *sk, const uint8_t *seed) {
 	memcpy(sk, seed, SEED_LENGTH_PUBLIC + SEED_LENGTH_PRIVATE);
 
 #if HASH_PK
-	shake256(sk + SEED_LENGTH_PUBLIC + SEED_LENGTH_PRIVATE, BYTES_PK_HASH, pk, BYTES_PK);
+	shake256(sk + SEED_LENGTH_PUBLIC + SEED_LENGTH_PRIVATE, BYTES_PK_HASH, pk, BUFF_BYTES);
 #endif
 
 	return 0;
@@ -873,7 +866,7 @@ int SNOVA_NAMESPACE(sign)(const expanded_SK *skx, uint8_t *sig, const uint8_t *d
 	gf_t solution[SNOVA_o * SNOVA_lr] = {0};
 	gf_t signature_in_GF[SNOVA_n * SNOVA_lr] = {0};
 	int flag_redo = 1;
-	uint8_t num_sign = SNOVA_l > 1;
+	uint8_t num_sign = 1;
 
 	do {
 		memset(gauss, 0, sizeof(gauss));
@@ -1185,7 +1178,7 @@ int SNOVA_NAMESPACE(pk_expand)(expanded_PK *pkx, const uint8_t *pk) {
 	memset(pkx, 0, sizeof(expanded_PK));
 	memcpy(pkx->pk_seed, pk, SEED_LENGTH_PUBLIC);
 #if HASH_PK
-	shake256(pkx->pk_hash, BYTES_PK_HASH, pk, BYTES_PK);
+	shake256(pkx->pk_hash, BYTES_PK_HASH, pk, BUFF_BYTES);
 #endif
 
 	/**

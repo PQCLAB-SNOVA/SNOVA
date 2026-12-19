@@ -36,3 +36,13 @@ kat: build ./build/PQCgenKAT_sign
 
 speed: build ./build/speed
 	@./build/speed
+
+# Stack usage of the NIST API functions. With -z now the dynamic linker does not use the stack during the measurement.
+# The linkers of macOS and Windows do not support this option.
+STACK_LDFLAGS = $(shell echo 'int main(void) { return 0; }' | $(CC) -x c - -Wl,-z,now -o /dev/null 2>/dev/null && echo -Wl,-z,now)
+
+./build/stack: $(OBJS) ./build/stack.o
+	$(CC) $(CFLAGS) -pthread $(STACK_LDFLAGS) -o $@ $^ $(LIBS)
+
+stack: build ./build/stack
+	@./build/stack

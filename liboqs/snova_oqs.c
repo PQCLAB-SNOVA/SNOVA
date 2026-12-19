@@ -49,6 +49,7 @@ OQS_STATUS SNOVA_NAMESPACE(oqs_sign)(uint8_t *signature, size_t *signature_len, 
 	expanded_SK *pskx = &skx_d;
 	res = SNOVA_NAMESPACE(sk_expand)(pskx, secret_key);
 	if (res) {
+		snova_secure_clear(&skx_d, sizeof(skx_d));
 		return OQS_ERROR;
 	}
 #endif

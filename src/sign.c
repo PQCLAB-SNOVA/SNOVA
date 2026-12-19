@@ -22,7 +22,10 @@
 int crypto_sign_keypair(unsigned char *pk, unsigned char *sk) {
 	uint8_t seed[SEED_LENGTH_PUBLIC + SEED_LENGTH_PRIVATE];
 
-	randombytes(seed, SEED_LENGTH_PUBLIC + SEED_LENGTH_PRIVATE);
+	if (randombytes(seed, SEED_LENGTH_PUBLIC + SEED_LENGTH_PRIVATE) != 0) {
+		snova_secure_clear(seed, sizeof(seed));
+		return -1;
+	}
 
 #if defined(VALGRIND)
 	VALGRIND_MAKE_MEM_UNDEFINED(seed + SEED_LENGTH_PUBLIC, SEED_LENGTH_PRIVATE);
@@ -32,9 +35,7 @@ int crypto_sign_keypair(unsigned char *pk, unsigned char *sk) {
 
 #if defined(VALGRIND)
 	VALGRIND_MAKE_MEM_DEFINED(pk, BYTES_PK);
-#if HASH_PK
 	VALGRIND_MAKE_MEM_DEFINED(sk + SEED_LENGTH_PUBLIC + SEED_LENGTH_PRIVATE, BYTES_PK_HASH);
-#endif
 #endif
 
 	snova_secure_clear(seed, sizeof(seed));
@@ -59,7 +60,13 @@ int crypto_sign(unsigned char *sm, unsigned long long *smlen, const unsigned cha
 #endif
 
 	uint8_t salt[BYTES_SALT];
-	randombytes(salt, BYTES_SALT);
+	if (randombytes(salt, BYTES_SALT) != 0) {
+		snova_secure_clear(salt, sizeof(salt));
+#if SNOVA_OPT != 5
+		snova_secure_clear(&skx_d, sizeof(skx_d));
+#endif
+		return -1;
+	}
 
 #if defined(VALGRIND)
 	VALGRIND_MAKE_MEM_UNDEFINED(salt, BYTES_SALT);
