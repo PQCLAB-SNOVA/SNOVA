@@ -2,6 +2,7 @@
  * SNOVA 2025: Combination of OQS AES functions in a single file
  *
  * Edits: Declared internal functions as static.
+ * Replace heap by stack.
  *
  * Copyright: see below
  */
@@ -246,26 +247,6 @@ typedef enum {
 	/* End extension list */
 	OQS_CPU_EXT_COUNT, /* Must be last */
 } OQS_CPU_EXT;
-
-/**
- * Zeros out `len` bytes of memory starting at `ptr`, then frees `ptr`.
- *
- * Can be called with `ptr = NULL`, in which case no operation is performed.
- *
- * Designed to be protected against optimizing compilers which try to remove
- * "unnecessary" operations.  Should be used for all buffers containing secret
- * data.
- *
- * @param[in] ptr The start of the memory to zero out and free.
- * @param[in] len The number of bytes to zero out.
- */
-static void OQS_MEM_secure_free(void *ptr, size_t len) {
-	if (ptr != NULL) {
-		// The compiler can remove a memset before free
-		snova_secure_clear(ptr, len);
-		free(ptr);  // IGNORE free-check
-	}
-}
 
 /**
  * Internal implementation of C11 aligned_alloc to work around compiler quirks.
@@ -1126,19 +1107,13 @@ static void aes_ctr(unsigned char *out, size_t outlen, const unsigned char *iv, 
 	}
 }
 
-static void oqs_aes128_load_schedule_c(const uint8_t *key, void **_schedule) {
-	*_schedule = malloc(sizeof(aes128ctx));
-	OQS_EXIT_IF_NULLPTR(*_schedule, "AES");
-	aes128ctx* ctx = (aes128ctx *)*_schedule;
+static void oqs_aes128_load_schedule_c(const uint8_t *key, aes128ctx *ctx) {
 	uint64_t skey[22];
 	br_aes_ct64_keysched(skey, key, 16);
 	br_aes_ct64_skey_expand(ctx->sk_exp, skey, 10);
 }
 
-static void oqs_aes256_load_schedule_c(const uint8_t *key, void **_schedule) {
-	*_schedule = malloc(sizeof(aes256ctx));
-	OQS_EXIT_IF_NULLPTR(*_schedule, "AES");
-	aes256ctx* ctx = (aes256ctx *)*_schedule;
+static void oqs_aes256_load_schedule_c(const uint8_t *key, aes256ctx *ctx) {
 	uint64_t skey[30];
 	br_aes_ct64_keysched(skey, key, 32);
 	br_aes_ct64_skey_expand(ctx->sk_exp, skey, 14);
@@ -1169,11 +1144,8 @@ static void aes_keysched_no_bitslice(uint32_t *skey, const unsigned char *key, u
 	}
 }
 
-static void oqs_aes256_load_schedule_no_bitslice(const uint8_t *key, void **_schedule) {
-	*_schedule = malloc(sizeof(aes256ctx_nobitslice));
-	assert(*_schedule != NULL);
-	uint32_t *schedule = ((aes256ctx_nobitslice *)*_schedule)->sk_exp;
-	aes_keysched_no_bitslice(schedule, (const unsigned char *)key, 32);
+static void oqs_aes256_load_schedule_no_bitslice(const uint8_t *key, aes256ctx_nobitslice *ctx) {
+	aes_keysched_no_bitslice(ctx->sk_exp, (const unsigned char *)key, 32);
 }
 
 static void oqs_aes256_load_iv_c(const uint8_t *iv, size_t iv_len, void *_schedule) {
@@ -1202,10 +1174,7 @@ static void oqs_aes256_load_iv_u64_c(uint64_t iv, void *schedule) {
 	memset(&ctx->iv[8], 0, 8);
 }
 
-static void oqs_aes128_load_schedule_no_bitslice(const uint8_t *key, void **_schedule) {
-	*_schedule = malloc(44 * sizeof(int));
-	assert(*_schedule != NULL);
-	uint32_t *schedule = (uint32_t *)*_schedule;
+static void oqs_aes128_load_schedule_no_bitslice(const uint8_t *key, uint32_t schedule[44]) {
 	aes_keysched_no_bitslice(schedule, (const unsigned char *)key, 16);
 }
 
@@ -1271,32 +1240,6 @@ static void oqs_aes256_ctr_enc_sch_upd_blks_c(void *schedule, uint8_t *out, size
 	aes256_ctr_upd_blks(out, out_blks, ctx);
 }
 
-static void oqs_aes128_free_schedule_c(void *schedule) {
-	if (schedule != NULL) {
-		aes128ctx* ctx = (aes128ctx *)schedule;
-		OQS_MEM_secure_free(ctx, sizeof(aes128ctx));
-	}
-}
-
-static void oqs_aes256_free_schedule_c(void *schedule) {
-	if (schedule != NULL) {
-		aes256ctx* ctx = (aes256ctx *)schedule;
-		OQS_MEM_secure_free(ctx, sizeof(aes256ctx));
-	}
-}
-
-static void oqs_aes256_free_schedule_no_bitslice(void *schedule) {
-	if (schedule != NULL) {
-		OQS_MEM_secure_free(schedule, sizeof(aes256ctx_nobitslice));
-	}
-}
-
-static void oqs_aes128_free_schedule_no_bitslice(void *schedule) {
-	if (schedule != NULL) {
-		OQS_MEM_secure_free(schedule, 44 * sizeof(int));
-	}
-}
-
 #if __AVX2__ && __AES__
 
 // SPDX-License-Identifier: Public domain
@@ -1349,12 +1292,8 @@ static inline void aes128ni_setkey_encrypt(const unsigned char *key, __m128i rke
 	rkeys[idx++] = temp0;
 }
 
-static void oqs_aes128_load_schedule_ni(const uint8_t *key, void **_schedule) {
-	*_schedule = malloc(sizeof(aes128ctx_));
-	OQS_EXIT_IF_NULLPTR(*_schedule, "AES");
-	assert(*_schedule != NULL);
-	__m128i* schedule = ((aes128ctx_ *)*_schedule)->sk_exp;
-	aes128ni_setkey_encrypt(key, schedule);
+static void oqs_aes128_load_schedule_ni(const uint8_t *key, aes128ctx_ *ctx) {
+	aes128ni_setkey_encrypt(key, ctx->sk_exp);
 }
 
 static void oqs_aes128_load_iv_ni(const uint8_t *iv, size_t iv_len, void *_schedule) {
@@ -1373,12 +1312,6 @@ static void oqs_aes128_load_iv_ni(const uint8_t *iv, size_t iv_len, void *_sched
 static void oqs_aes128_load_iv_u64_ni(uint64_t iv, void *_schedule) {
 	aes128ctx_* ctx = _schedule;
 	ctx->iv = _mm_loadl_epi64((__m128i *)&iv);
-}
-
-static void oqs_aes128_free_schedule_ni(void *schedule) {
-	if (schedule != NULL) {
-		OQS_MEM_secure_free(schedule, sizeof(aes128ctx_));
-	}
 }
 
 // From crypto_core/aes128encrypt/dolbeau/aesenc-int
@@ -1583,12 +1516,8 @@ static inline void aes256ni_setkey_encrypt(const unsigned char *key, __m128i rke
 	rkeys[idx++] = temp0;
 }
 
-static void oqs_aes256_load_schedule_ni(const uint8_t *key, void **_schedule) {
-	*_schedule = malloc(sizeof(aes256ctx_));
-	OQS_EXIT_IF_NULLPTR(*_schedule, "AES");
-	assert(*_schedule != NULL);
-	__m128i* schedule = ((aes256ctx_ *)*_schedule)->sk_exp;
-	aes256ni_setkey_encrypt(key, schedule);
+static void oqs_aes256_load_schedule_ni(const uint8_t *key, aes256ctx_ *ctx) {
+	aes256ni_setkey_encrypt(key, ctx->sk_exp);
 }
 
 static void oqs_aes256_load_iv_ni(const uint8_t *iv, size_t iv_len, void *_schedule) {
@@ -1607,12 +1536,6 @@ static void oqs_aes256_load_iv_ni(const uint8_t *iv, size_t iv_len, void *_sched
 static void oqs_aes256_load_iv_u64_ni(uint64_t iv, void *_schedule) {
 	aes256ctx_* ctx = _schedule;
 	ctx->iv = _mm_loadl_epi64((__m128i *)&iv);
-}
-
-static void oqs_aes256_free_schedule_ni(void *schedule) {
-	if (schedule != NULL) {
-		OQS_MEM_secure_free(schedule, sizeof(aes256ctx_));
-	}
 }
 
 // Modified from crypto_core/aes256encrypt/dolbeau/aesenc-int
@@ -1768,25 +1691,25 @@ static void oqs_aes256_ctr_enc_sch_ni(const uint8_t *iv, const size_t iv_len, co
 int AES128_CTR(unsigned char *output, size_t outputByteLen, const unsigned char *input, size_t inputByteLen) {
 	assert(inputByteLen > 0);
 	const uint8_t iv[16] = {0};
-	void *schedule = NULL;
-	oqs_aes128_load_schedule_ni(input, &schedule);
-	oqs_aes128_ctr_enc_sch_ni(iv, 16, schedule, output, outputByteLen);
-	oqs_aes128_free_schedule_ni(schedule);
+	aes128ctx_ ctx;
+	oqs_aes128_load_schedule_ni(input, &ctx);
+	oqs_aes128_ctr_enc_sch_ni(iv, 16, &ctx, output, outputByteLen);
+	snova_secure_clear(&ctx, sizeof(ctx));
 	return (int)outputByteLen;
 }
 
 void AES128_ECB(const unsigned char *key, const uint8_t *input, unsigned char *output, size_t num) {
-	void *schedule = NULL;
-	oqs_aes128_load_schedule_ni(key, &schedule);
-	oqs_aes128_ecb_enc_sch_ni(input, num, schedule, output);
-	oqs_aes128_free_schedule_ni(schedule);
+	aes128ctx_ ctx;
+	oqs_aes128_load_schedule_ni(key, &ctx);
+	oqs_aes128_ecb_enc_sch_ni(input, num, &ctx, output);
+	snova_secure_clear(&ctx, sizeof(ctx));
 }
 
 void AES256_ECB(const unsigned char *key, const uint8_t *input, unsigned char *output) {
-	void *schedule = NULL;
-	oqs_aes256_load_schedule_ni(key, &schedule);
-	oqs_aes256_ecb_enc_sch_ni(input, 16, schedule, output);
-	oqs_aes256_free_schedule_ni(schedule);
+	aes256ctx_ ctx;
+	oqs_aes256_load_schedule_ni(key, &ctx);
+	oqs_aes256_ecb_enc_sch_ni(input, 16, &ctx, output);
+	snova_secure_clear(&ctx, sizeof(ctx));
 }
 
 #else
@@ -1794,25 +1717,25 @@ void AES256_ECB(const unsigned char *key, const uint8_t *input, unsigned char *o
 int AES128_CTR(unsigned char *output, size_t outputByteLen, const unsigned char *input, size_t inputByteLen) {
 	assert(inputByteLen > 0);
 	const uint8_t iv[16] = {0};
-	void *schedule = NULL;
-	oqs_aes128_load_schedule_c(input, &schedule);
-	oqs_aes128_ctr_enc_sch_c(iv, 16, schedule, output, outputByteLen);
-	oqs_aes128_free_schedule_c(schedule);
+	aes128ctx ctx;
+	oqs_aes128_load_schedule_c(input, &ctx);
+	oqs_aes128_ctr_enc_sch_c(iv, 16, &ctx, output, outputByteLen);
+	snova_secure_clear(&ctx, sizeof(ctx));
 	return (int)outputByteLen;
 }
 
 void AES128_ECB(const unsigned char *key, const uint8_t *input, unsigned char *output, size_t num) {
-	void *schedule = NULL;
-	oqs_aes128_load_schedule_c(key, &schedule);
-	oqs_aes128_ecb_enc_sch_c(input, num, schedule, output);
-	oqs_aes128_free_schedule_c(schedule);
+	aes128ctx ctx;
+	oqs_aes128_load_schedule_c(key, &ctx);
+	oqs_aes128_ecb_enc_sch_c(input, num, &ctx, output);
+	snova_secure_clear(&ctx, sizeof(ctx));
 }
 
 void AES256_ECB(const unsigned char *key, const uint8_t *input, unsigned char *output) {
-	void *schedule = NULL;
-	oqs_aes256_load_schedule_c(key, &schedule);
-	oqs_aes256_ecb_enc_sch_c(input, 16, schedule, output);
-	oqs_aes256_free_schedule_c(schedule);
+	aes256ctx ctx;
+	oqs_aes256_load_schedule_c(key, &ctx);
+	oqs_aes256_ecb_enc_sch_c(input, 16, &ctx, output);
+	snova_secure_clear(&ctx, sizeof(ctx));
 }
 
 #endif

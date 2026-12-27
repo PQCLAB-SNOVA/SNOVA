@@ -179,7 +179,7 @@ _Static_assert(SNOVA_q == 16, "Unsupported q");
 #if SNOVA_l > 2
 #define BUFF_BYTES BYTES_PK
 #else
-#define BUFF_BYTES 1024
+#define BUFF_BYTES (BYTES_PK < 1024 ? BYTES_PK : 1024)
 #endif
 
 #if SNOVA_l == 1
@@ -334,6 +334,46 @@ int SNOVA_NAMESPACE(verify)(const expanded_PK *pkx, const uint8_t *sig, const ui
 
 #if !defined(__GNUC__)
 static volatile unsigned char SNOVA_CT_ZERO = 0;
+#endif
+
+/**
+ * Defines a function that clears the registers that are not preserved by a function call. These can still hold secrets, and may be
+ * saved to the stack later. For example, the dynamic linker saves the vector registers when a library function is called for the
+ * first time. Call this function before clearing the stack, as clearing the stack can also be the first call of memset.
+ *
+ * The asm statement prevents that the compiler removes the call. Requires GCC 11 or clang 15, other compilers do not clear the
+ * registers. The attribute does not clear zmm16 - zmm31. It also does not clear the upper halves of ymm6 - ymm15 on Windows, where
+ * a function call only preserves the lower halves, xmm6 - xmm15.
+ */
+#if defined(__AVX__) && defined(__GNUC__)
+#define SNOVA_CLEAR_YMM_UPPER __builtin_ia32_vzeroupper();
+#else
+#define SNOVA_CLEAR_YMM_UPPER
+#endif
+
+#if defined(__AVX512F__) && defined(__GNUC__)
+#define SNOVA_CLEAR_ZMM(n) __asm__ __volatile__("vpxord %%zmm" #n ", %%zmm" #n ", %%zmm" #n ::: "xmm" #n);
+#define SNOVA_CLEAR_ZMM_HIGH                                                    \
+	SNOVA_CLEAR_ZMM(16) SNOVA_CLEAR_ZMM(17) SNOVA_CLEAR_ZMM(18) SNOVA_CLEAR_ZMM(19) \
+	SNOVA_CLEAR_ZMM(20) SNOVA_CLEAR_ZMM(21) SNOVA_CLEAR_ZMM(22) SNOVA_CLEAR_ZMM(23) \
+	SNOVA_CLEAR_ZMM(24) SNOVA_CLEAR_ZMM(25) SNOVA_CLEAR_ZMM(26) SNOVA_CLEAR_ZMM(27) \
+	SNOVA_CLEAR_ZMM(28) SNOVA_CLEAR_ZMM(29) SNOVA_CLEAR_ZMM(30) SNOVA_CLEAR_ZMM(31)
+#else
+#define SNOVA_CLEAR_ZMM_HIGH
+#endif
+
+#if defined(__has_attribute)
+#if __has_attribute(zero_call_used_regs)
+#define DEFINE_CLEAR_REGS(name)                                                                    \
+	static SNOVA_ATTR_NOINLINE __attribute__((zero_call_used_regs("all"))) void name(void) {       \
+		__asm__ __volatile__("");                                                                  \
+		SNOVA_CLEAR_YMM_UPPER                                                                      \
+		SNOVA_CLEAR_ZMM_HIGH                                                                       \
+	}
+#endif
+#endif
+#ifndef DEFINE_CLEAR_REGS
+#define DEFINE_CLEAR_REGS(name) static inline void name(void) {}
 #endif
 
 #endif

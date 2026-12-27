@@ -26,7 +26,7 @@ END
 		IFS=, read -r target opt sym <<END
 $impl
 END
-		$CC -std=c11 -O1 -march=native -DSNOVA_OPT=$opt -DSNOVA_NAME=SNOVA_$name -DSNOVA_v=$v -DSNOVA_o=$o -DSNOVA_q=16 \
+		$CC -std=c11 -I./abq -O1 -march=native -DSNOVA_OPT=$opt -DSNOVA_NAME=SNOVA_$name -DSNOVA_v=$v -DSNOVA_o=$o -DSNOVA_q=16 \
 			-DSNOVA_l=$l -DSNOVA_r=$r -DSNOVA_m1=$m1 -o "$TMP/gen_abq" gen_abq.c $sym.c aes.c
 		"$TMP/gen_abq" > "$OUT/abq_${target}_$lower.h"
 	done

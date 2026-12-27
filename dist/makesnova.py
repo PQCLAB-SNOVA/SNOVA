@@ -59,7 +59,7 @@ with open('Makefile.arm') as f:
 
 
 def copy_sources(files, dirname):
-    # All files go into a single directory: drop the subdirectories, also from the includes
+    # All files go into a single directory: drop the subdirectories
     for file in files:
         target = dirname + os.path.basename(file)
         if file.endswith(('.c', '.h')):

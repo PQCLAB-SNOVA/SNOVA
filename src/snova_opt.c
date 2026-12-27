@@ -32,10 +32,13 @@
 #define STACK_MARGIN 8192
 #endif
 
+DEFINE_CLEAR_REGS(clear_regs)
+
 #define SNOVA_NOINLINE static SNOVA_ATTR_NOINLINE
 #define DEFINE_CLEAR_STACK(name, size)                                         \
 	SNOVA_NOINLINE NO_STACK_PROTECTOR void name(void) {                        \
 		uint8_t stack[CLEAR_STACK_SIZE((size) + STACK_MARGIN)];                \
+		clear_regs();                                                          \
 		snova_secure_clear(stack, sizeof(stack));                              \
 	}
 
@@ -347,7 +350,7 @@ static inline uint64_t get_planes(const uint64_t *planes, const int width, int p
 
 	for (int k = 0; k < 4; k++) {
 		uint64_t bits = planes[k * width + pos / 64] >> shift;
-		if (shift + num > 64) {
+		if (shift + num > 64 && pos / 64 + 1 < width) {
 			bits |= planes[k * width + pos / 64 + 1] << (64 - shift);
 		}
 		pl |= (bits & ((1ull << num) - 1)) << (16 * k);

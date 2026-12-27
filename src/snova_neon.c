@@ -623,11 +623,13 @@ NEON_INLINE void matmul_pub(uint8_t *res, size_t res_s, const uint16_t *idx, siz
 #endif
 
 #define STACK_MARGIN 8192
+DEFINE_CLEAR_REGS(clear_regs)
 #define NEON_NOINLINE static SNOVA_ATTR_NOINLINE
 #define DEFINE_CLEAR_STACK(name, size)                                        \
     NEON_NOINLINE CLEAR_REGS NO_STACK_PROTECTOR void name(void)               \
     {                                                                         \
         uint8_t stack[CLEAR_STACK_SIZE((size) + STACK_MARGIN)];               \
+        clear_regs();                                                         \
         CLEAR_VREGS                                                           \
         snova_secure_clear(stack, sizeof(stack));                             \
     }

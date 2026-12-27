@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Symmetric primitives used by SNOVA, specialized for snova_gfni.c
+ * Symmetric primitives used by SNOVA, specialized for snova_avx2.c and snova_gfni.c
  *
  * Contains a SHAKE implementation and the vectorized SNOVA-SHAKE public key expander. Only the functions used by
- * snova_gfni.c are implemented; the incremental snova_pk_expander_* API is not.
+ * snova_avx2.c and snova_gfni.c are implemented; the incremental snova_pk_expander_* API is not.
  *
- * Every CPU with GFNI also has AVX2 (and AES-NI), so the expander always uses the 4-way (AVX2) or 8-way (AVX-512) Keccak.
+ * AVX2 is required, so the expander always uses the 4-way (AVX2) or 8-way (AVX-512) Keccak.
  * The expander builds the Keccak states directly, without an intermediate memcpy, and transposes the interleaved
  * states straight into the output buffer.
  *
@@ -24,7 +24,7 @@
 #include "snova.h"
 
 #if !defined(__AVX2__)
-#error "symmetric_gfni.c requires AVX2"
+#error "symmetric_avx2.c requires AVX2"
 #endif
 
 #if defined(__clang__)

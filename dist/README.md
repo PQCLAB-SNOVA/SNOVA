@@ -2,7 +2,7 @@
 
 This directory contains the tools for generating the recommended SNOVA Round 3 parameter sets.
 
-Run `make` (requires Python 3) to generate the implementations in the `ref`, `opt`, `neon`, `avx2`, `gfni`, `mem` and `tiny` directories. The `neon` implementation is for 64-bit ARM. Its parameter sets use `Makefile.arm`, the others are generated from `Makefile.ref`. The `neon` implementation uses OpenSSL for AES and links with `-lcrypto`, so it requires the OpenSSL development package (e.g. `libssl-dev`).
+Run `make` (requires Python 3) to generate the implementations in the `ref`, `opt`, `neon`, `avx2`, `gfni`, `mem` and `tiny` directories. The `neon` implementation is for 64-bit ARM. Its parameter sets use `Makefile.arm`, the others are generated from `Makefile.ref`. The `neon` implementation uses OpenSSL for AES and links with `-lcrypto`, so it requires the OpenSSL development package (e.g. `libssl-dev`). OpenSSL allocates heap memory; the other implementations do not use any.
 
 In each of these directories, the following commands are available:
 

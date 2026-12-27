@@ -3,6 +3,7 @@
 #         (default: GFNI, AVX2, NEON or OPT, whichever the target supports)
 #   ARCH  target for -march (default native)
 #   TUNE  target for -mtune (default ARCH), e.g. cortex-a76
+#   PARAM parameter set, see snova_params.h (default SNOVA_I_S_AES). Without the suffix _AES, SHAKE is used
 #   P     extra compiler flags, e.g. SNOVA parameters
 #   LIBS  extra libraries, e.g. -lcrypto
 #
@@ -11,6 +12,8 @@
 ARCH ?= native
 TUNE ?= $(ARCH)
 CC = gcc
+
+PARAM ?= SNOVA_I_S_AES
 
 # Valgrind does not support all instructions of recent x86 processors, so do not use native there
 IS_ARM := $(filter aarch64% arm64%, $(shell $(CC) -dumpmachine 2>/dev/null))
@@ -34,6 +37,10 @@ $(info Selected OPT=$(OPT) for -march=$(DETECT_ARCH))
 endif
 
 CFLAGS = -std=c11 -I./abq -Wall -Wextra -Wpedantic -Wredundant-decls -Wshadow -Wvla -Wpointer-arith -O3 -march=$(ARCH) -mtune=$(TUNE)
+# A name in P takes precedence
+ifeq ($(findstring SNOVA_NAME,$(P)),)
+CFLAGS += -DSNOVA_NAME=$(PARAM)
+endif
 
 ifeq ($(OPT), REF)
 OBJS = build/snova_ref.o build/symmetric_ref.o
@@ -102,7 +109,7 @@ stack: build/stack
 
 # Constant time test using the clang MemorySanitizer. See ct_msan.c
 CT_CC = clang
-CT_CFLAGS = -std=gnu11 -Wall -Wextra -O3 -g -march=$(ARCH) -mtune=$(TUNE) $(filter -DSNOVA_OPT=%, $(CFLAGS))
+CT_CFLAGS = -std=gnu11 -Wall -Wextra -O3 -g -march=$(ARCH) -mtune=$(TUNE) $(filter -DSNOVA_OPT=% -DSNOVA_NAME=%, $(CFLAGS))
 CT_CFLAGS += -fsanitize=memory -fsanitize-recover=memory
 # Passing a secret as an argument is not a leak
 CT_CFLAGS += -fno-sanitize-memory-param-retval

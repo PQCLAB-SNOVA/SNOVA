@@ -519,11 +519,13 @@ GFNI_INLINE void matmul(uint8_t *res, size_t res_s, const uint64_t *quad, size_t
 #endif
 
 #define STACK_MARGIN 8192
+DEFINE_CLEAR_REGS(clear_regs)
 #define GFNI_NOINLINE static SNOVA_ATTR_NOINLINE
 #define DEFINE_CLEAR_STACK(name, size)                                        \
     GFNI_NOINLINE CLEAR_REGS NO_STACK_PROTECTOR void name(void)               \
     {                                                                         \
         alignas(32) uint8_t stack[CLEAR_STACK_SIZE((size) + STACK_MARGIN)];   \
+        clear_regs();                                                         \
         _mm256_zeroall();                                                     \
         CLEAR_ZMM_HIGH                                                        \
         snova_secure_clear(stack, sizeof(stack));                             \

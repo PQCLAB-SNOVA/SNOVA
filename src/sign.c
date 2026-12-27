@@ -77,11 +77,24 @@ int crypto_sign(unsigned char *sm, unsigned long long *smlen, const unsigned cha
 
 #if SNOVA_OPT == 5
 	memmove(sm + CRYPTO_BYTES, m, mlen);
-	*smlen = mlen + CRYPTO_BYTES;
 	res = SNOVA_NAMESPACE(sign)(pskx, sm, digest, BYTES_DIGEST, salt);
+
+#if defined(VALGRIND)
+	// The return value is public
+	VALGRIND_MAKE_MEM_DEFINED(&res, sizeof(res));
+#endif
+
+	if (!res) {
+		*smlen = mlen + CRYPTO_BYTES;
+	}
 #else
 	uint8_t sig[CRYPTO_BYTES];
 	res = SNOVA_NAMESPACE(sign)(pskx, sig, digest, BYTES_DIGEST, salt);
+
+#if defined(VALGRIND)
+	// The return value is public
+	VALGRIND_MAKE_MEM_DEFINED(&res, sizeof(res));
+#endif
 
 	if (!res) {
 		memmove(sm + CRYPTO_BYTES, m, mlen);

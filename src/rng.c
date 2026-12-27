@@ -20,7 +20,7 @@ NIST employees is not subject to copyright protection within the United States.
 */
 
 /**
- * Changed by the SNOVA team, December 2026: clear secrets from the stack after use.
+ * Changed by the SNOVA team, December 2026: clear secrets from the stack after use, and increment the counters in constant time.
  */
 
 #include "rng.h"
@@ -41,22 +41,40 @@ void AES256_ECB(unsigned char *key, unsigned char *ctr, unsigned char *buffer);
 
 /*
  Clear the stack that was used by one of the functions *_impl. Clearing only the local variables is not sufficient: the compiler can
- store copies elsewhere in the stack frame, and AES256_ECB can leave the key schedule, from which the output can be calculated.
+ store copies elsewhere in the stack frame, and AES256_ECB has the key schedule on the stack, from which the output can be calculated.
 
  STACK_RNG must be larger than the stack usage of these functions including AES256_ECB, which depends on the AES that is used.
  */
 #if defined(USE_OPENSSL)
 #define STACK_RNG 4096
 #elif defined(__AVX2__) && defined(__AES__)
-#define STACK_RNG 512
+#define STACK_RNG 1024
 #else
-#define STACK_RNG 1536
+#define STACK_RNG 2560
 #endif
+
+// The round keys of AES can also remain in the registers
+DEFINE_CLEAR_REGS(clear_regs_rng)
 
 // Do not align the array, as this can leave unused bytes above it that are not cleared
 static SNOVA_ATTR_NOINLINE NO_STACK_PROTECTOR void clear_stack_rng(void) {
 	unsigned char stack[CLEAR_STACK_SIZE(STACK_RNG)];
+	clear_regs_rng();
 	snova_secure_clear(stack, sizeof(stack));
+}
+
+/*
+ Increment the big endian counter in ctr[first] to ctr[15]. The state V of the DRBG is secret, so this does not stop at the first byte
+ without a carry.
+ */
+static void increment_counter(unsigned char *ctr, int first) {
+	unsigned int carry = 1;
+
+	for (int i = 15; i >= first; i--) {
+		carry += ctr[i];
+		ctr[i] = carry & 0xff;
+		carry >>= 8;
+	}
 }
 
 /*
@@ -127,14 +145,7 @@ static SNOVA_ATTR_NOINLINE int seedexpander_impl(AES_XOF_struct* ctx, unsigned c
 		ctx->buffer_pos = 0;
 
 		// increment the counter
-		for (int i = 15; i >= 12; i--) {
-			if (ctx->ctr[i] == 0xff) {
-				ctx->ctr[i] = 0x00;
-			} else {
-				ctx->ctr[i]++;
-				break;
-			}
-		}
+		increment_counter(ctx->ctr, 12);
 	}
 
 	return RNG_SUCCESS;
@@ -214,14 +225,7 @@ static SNOVA_ATTR_NOINLINE int randombytes_impl(unsigned char *x, unsigned long 
 
 	while (xlen > 0) {
 		// increment V
-		for (int j = 15; j >= 0; j--) {
-			if (DRBG_ctx.V[j] == 0xff) {
-				DRBG_ctx.V[j] = 0x00;
-			} else {
-				DRBG_ctx.V[j]++;
-				break;
-			}
-		}
+		increment_counter(DRBG_ctx.V, 0);
 		AES256_ECB(DRBG_ctx.Key, DRBG_ctx.V, block);
 		if (xlen > 15) {
 			memcpy(x + i, block, 16);
@@ -250,15 +254,7 @@ void AES256_CTR_DRBG_Update(unsigned char *provided_data, unsigned char *Key, un
 
 	for (int i = 0; i < 3; i++) {
 		// increment V
-		for (int j = 15; j >= 0; j--) {
-			if (V[j] == 0xff) {
-				V[j] = 0x00;
-			} else {
-				V[j]++;
-				break;
-			}
-		}
-
+		increment_counter(V, 0);
 		AES256_ECB(Key, V, temp + 16 * i);
 	}
 	if (provided_data != NULL)
