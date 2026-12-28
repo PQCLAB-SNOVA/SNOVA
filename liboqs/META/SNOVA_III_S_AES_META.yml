@@ -19,9 +19,9 @@ principal-submitters:
   - Chia-Chun Wang
 implementations:
   - name: opt
-    version: 3.0
+    version: 3.1
     folder_name: .
-    compile_opts: -DSNOVA_OPT=10 -DSNOVA_NAME=SNOVA_III_S_AES -DSNOVA_v=38 -DSNOVA_o=6 -DSNOVA_q=16 -DSNOVA_l=4 -DSNOVA_r=5 -DAESCTR
+    compile_opts: -DSNOVA_OPT=10 -DSNOVA_NAME=SNOVA_III_S_AES
     signature_keypair: _SNOVA_III_S_AES_opt_oqs_keypair
     signature_signature: _SNOVA_III_S_AES_opt_oqs_sign
     signature_verify: _SNOVA_III_S_AES_opt_oqs_verify
@@ -30,9 +30,9 @@ implementations:
     large-stack-usage: true
     supported-platforms: all
   - name: avx2
-    version: 3.0
+    version: 3.1
     folder_name: .
-    compile_opts: -DSNOVA_OPT=20 -DSNOVA_NAME=SNOVA_III_S_AES -DSNOVA_v=38 -DSNOVA_o=6 -DSNOVA_q=16 -DSNOVA_l=4 -DSNOVA_r=5 -DAESCTR
+    compile_opts: -DSNOVA_OPT=20 -DSNOVA_NAME=SNOVA_III_S_AES
     signature_keypair: _SNOVA_III_S_AES_avx2_oqs_keypair
     signature_signature: _SNOVA_III_S_AES_avx2_oqs_sign
     signature_verify: _SNOVA_III_S_AES_avx2_oqs_verify
@@ -46,9 +46,9 @@ implementations:
         required_flags:
           - avx2
   - name: neon
-    version: 3.0
+    version: 3.1
     folder_name: .
-    compile_opts: -DSNOVA_OPT=11 -DSNOVA_NAME=SNOVA_III_S_AES -DSNOVA_v=38 -DSNOVA_o=6 -DSNOVA_q=16 -DSNOVA_l=4 -DSNOVA_r=5 -DAESCTR
+    compile_opts: -DSNOVA_OPT=11 -DSNOVA_NAME=SNOVA_III_S_AES
     signature_keypair: _SNOVA_III_S_AES_neon_oqs_keypair
     signature_signature: _SNOVA_III_S_AES_neon_oqs_sign
     signature_verify: _SNOVA_III_S_AES_neon_oqs_verify
@@ -63,9 +63,9 @@ implementations:
         required_flags:
           - asimd
   - name: memopt
-    version: 3.0
+    version: 3.1
     folder_name: .
-    compile_opts: -DSNOVA_OPT=5 -DSNOVA_NAME=SNOVA_III_S_AES -DSNOVA_v=38 -DSNOVA_o=6 -DSNOVA_q=16 -DSNOVA_l=4 -DSNOVA_r=5 -DAESCTR
+    compile_opts: -DSNOVA_OPT=5 -DSNOVA_NAME=SNOVA_III_S_AES
     signature_keypair: _SNOVA_III_S_AES_memopt_oqs_keypair
     signature_signature: _SNOVA_III_S_AES_memopt_oqs_sign
     signature_verify: _SNOVA_III_S_AES_memopt_oqs_verify

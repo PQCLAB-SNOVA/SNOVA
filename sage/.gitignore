@@ -1,1 +1,16 @@
-_SNOVA*
+*.aux
+*.log
+*.gz
+*.out
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.meta
+*(busy)
+*.loc
+*.soc
+*.nav
+*.snm
+*.toc
+*.abstract

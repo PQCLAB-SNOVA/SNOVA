@@ -5,7 +5,7 @@
 # This version uses the formulation in terms of an E matrix
 # which is derived from the ABQ matrices or from a seed
 #
-# This version also generates Rund 2 MAYO KATs
+# This version also generates Round 2 MAYO KATs
 #
 # Copyright (c) 2025 SNOVA TEAM
 

@@ -9,11 +9,16 @@ The specification is in [`Supporting_Documentation/SNOVA_v3.1.pdf`](Supporting_D
 Building requires a C compiler and `make`; the ARM `NEON` implementation also requires OpenSSL. The primary target platform is Linux on x86 with GCC. Other platforms and compilers should work, but performance may vary, and they may not provide the same level of resistance to side-channel attacks. The optimized implementations resist timing and cache attacks, but not physical attacks such as power analysis and fault injection; see [Side-Channel Attacks](src/README.md#side-channel-attacks).
 
 To generate the Known Answer Test (KAT) files and run the benchmark for a single parameter set:
-
 ```bash
 cd src
+make clean all PARAM=SNOVA_I_B
+```
+Alternatively, you can specify the parameters and optimization level explicitly:
+```bash
 make clean all OPT=AVX2 P="-D SNOVA_v=27 -D SNOVA_o=4 -D SNOVA_q=16 -D SNOVA_l=4 -D SNOVA_r=6 -D SNOVA_m1=5 -D SNOVA_NAME=SNOVA_I_B"
 ```
+
+`PARAM` is the name of a parameter set, see [Parameters](#parameters). Without `PARAM`, `SNOVA_I_S_AES` is used.
 
 To set up all recommended parameter sets for every implementation (requires Python 3), then generate the KAT files and run the benchmarks for one of them:
 
@@ -72,11 +77,11 @@ The recommended parameter sets are listed below. SL is the NIST security level; 
 
 Within each security level, the `K` variant has the smallest public key, the `S` variant has the smallest signature, and the `B` variant is a balance between the two.
 
-Each parameter set is available in two versions that differ in how the public key is expanded: the default uses SHAKE, and the version with the `_AES` suffix uses AES-CTR. Key and signature sizes are the same for both.
+Each parameter set is available in two versions that differ in how the public key is expanded: the names in the table use SHAKE, and the names with the suffix `_AES`, such as `SNOVA_I_B_AES`, use AES-CTR. Key and signature sizes are the same for both.
 
 ## Performance
 
-Median CPU cycles over 2048 benchmark runs for the AVX2 and GFNI implementations, measured on an Intel Core Ultra 7 265K (Arrow Lake) at 3.8 GHz with Turbo Boost disabled, using GCC 13.3.0. To run the benchmarks on your own system, use `make speed` as described in [Quick Start](#quick-start).
+Median CPU cycles over 2048 benchmark runs for the AVX2 and GFNI implementations, measured on an Intel Core Ultra 7 265K (Arrow Lake) at 3.9 GHz with Turbo Boost disabled, using GCC 13.3.0. To run the benchmarks on your own system, use `make speed` as described in [Quick Start](#quick-start).
 
 | SL | Variant | KeyGen (AVX2) | Sign (AVX2) | Verify (AVX2) | KeyGen (GFNI) | Sign (GFNI) | Verify (GFNI) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -126,7 +131,7 @@ The table below splits the GFNI timings into separate steps. Here, Sign and Veri
 
 ## Stack Usage and Code Size
 
-The tables below show the stack usage in bytes of the two low-memory implementations for the NIST API functions KeyGen, Sign and Verify, including the `randombytes` DRBG. No heap memory is used. For comparison, the OPT, AVX2 and GFNI implementations keep the expanded keys on the stack and use between 121 KB and 1.3 MB.
+The tables below show the stack usage in bytes of the two low-memory implementations for the NIST API functions KeyGen, Sign and Verify, including the `randombytes` DRBG. No heap memory is used, unless AES is provided by [OpenSSL](src/README.md#symmetric-primitives), which allocates heap memory. For comparison, the OPT, AVX2 and GFNI implementations keep the expanded keys on the stack and use between 121 KB and 1.3 MB.
 
 **Method:** the stack is filled with a known byte before the call, and the deepest overwritten byte is found afterwards. Each figure is the largest measured on x86-64 Ubuntu 24.04 (GCC 13.3) and Arch Linux (GCC 16.2), built with `-O3 -march=native` on an Intel Core Ultra 7 155H. These systems and compiler versions differ from those used for the performance measurements above.
 
@@ -136,35 +141,35 @@ The tables below show the stack usage in bytes of the two low-memory implementat
 
 Figures are for the default build (`SNOVA_NO_CLEAR_STACK=0`), which clears secrets from the stack. KeyGen and Sign use the same amount of stack with SHAKE and AES.
 
-The figure in brackets is the saving when built with `-DSNOVA_NO_CLEAR_STACK=1`; where SHAKE and AES differ, it is given as SHAKE / AES. Verify is not affected by this option. The option also reduces the code size by 99 to 146 bytes.
+The figure in brackets is the saving when built with `-DSNOVA_NO_CLEAR_STACK=1`; where SHAKE and AES differ, it is given as SHAKE / AES. Verify is not affected by this option. The option also reduces the code size by 170 to 217 bytes.
 
 | Name | KeyGen | Sign | Verify (SHAKE) | Verify (AES) | ‖ | Code size |
 | --- | ---: | ---: | ---: | ---: | :---: | ---: |
-| SNOVA_I_K | 6,024 (-2,288) | 11,272 (-3,168 / -3,392) | 5,064 | 4,840 | ‖ | 88,211 |
-| SNOVA_I_B | 6,024 (-2,352) | 11,240 (-3,632) | 4,104 | 3,880 | ‖ | 66,335 |
-| SNOVA_I_S | 7,432 (-2,416) | 10,120 (-3,072 / -3,296) | 3,336 | 3,112 | ‖ | 65,896 |
-| SNOVA_III_K | 6,376 (-2,320) | 15,464 (-3,248) | 5,736 | 5,512 | ‖ | 86,121 |
-| SNOVA_III_B | 8,136 (-2,416) | 14,568 (-3,600) | 4,712 | 4,488 | ‖ | 76,488 |
-| SNOVA_III_S | 8,264 (-2,480) | 14,568 (-3,648) | 4,392 | 4,168 | ‖ | 71,714 |
-| SNOVA_V_K | 9,032 (-1,968) | 18,472 (-2,752 / -2,976) | 8,584 | 8,360 | ‖ | 106,686 |
-| SNOVA_V_B | 9,192 (-2,128) | 18,120 (-2,840 / -3,072) | 7,024 | 6,760 | ‖ | 108,937 |
-| SNOVA_V_S | 9,352 (-2,160) | 18,344 (-2,944) | 6,248 | 6,024 | ‖ | 93,067 |
+| SNOVA_I_K | 6,024 (-3,136 / -3,184) | 11,272 (-3,168 / -3,216) | 5,064 | 5,016 | ‖ | 88,152 |
+| SNOVA_I_B | 6,024 (-3,072 / -3,120) | 11,240 (-3,632) | 4,104 | 4,056 | ‖ | 66,276 |
+| SNOVA_I_S | 7,432 (-3,040 / -3,088) | 10,120 (-3,072 / -3,120) | 3,336 | 3,288 | ‖ | 65,837 |
+| SNOVA_III_K | 6,376 (-3,072 / -3,120) | 15,464 (-3,248) | 5,736 | 5,688 | ‖ | 86,062 |
+| SNOVA_III_B | 8,136 (-3,040 / -3,088) | 14,568 (-3,600) | 4,712 | 4,664 | ‖ | 76,429 |
+| SNOVA_III_S | 8,264 (-3,040 / -3,088) | 14,568 (-3,648) | 4,392 | 4,344 | ‖ | 71,655 |
+| SNOVA_V_K | 9,032 (-2,872 / -2,912) | 18,472 (-2,752 / -2,800) | 8,584 | 8,536 | ‖ | 106,627 |
+| SNOVA_V_B | 9,192 (-2,936 / -2,976) | 18,120 (-2,840 / -2,880) | 7,024 | 6,984 | ‖ | 108,878 |
+| SNOVA_V_S | 9,352 (-2,904 / -2,944) | 18,344 (-2,944) | 6,248 | 6,200 | ‖ | 93,008 |
 
 ### Smallest memory (`OPT=TINYMEM`)
 
-TINYMEM does not clear secrets from the stack. Sign uses the same amount of stack with SHAKE and AES. For KeyGen they differ by at most 64 bytes, and the table shows the larger figure.
+TINYMEM does not clear secrets from the stack. Sign uses the same amount of stack with SHAKE and AES. For KeyGen they differ by at most 32 bytes, and the table shows the larger figure.
 
 | Name | KeyGen | Sign | Verify (SHAKE) | Verify (AES) | ‖ | Code size |
 | --- | ---: | ---: | ---: | ---: | :---: | ---: |
-| SNOVA_I_K | 1,400 | 5,568 | 2,168 | 1,992 | ‖ | 59,199 |
-| SNOVA_I_B | 1,464 | 5,568 | 1,880 | 1,704 | ‖ | 54,600 |
-| SNOVA_I_S | 1,592 | 4,488 | 1,624 | 1,448 | ‖ | 47,870 |
-| SNOVA_III_K | 1,560 | 9,120 | 2,168 | 2,024 | ‖ | 66,060 |
-| SNOVA_III_B | 1,688 | 8,328 | 1,880 | 1,736 | ‖ | 57,399 |
-| SNOVA_III_S | 1,752 | 8,352 | 1,720 | 1,576 | ‖ | 56,974 |
-| SNOVA_V_K | 1,880 | 12,800 | 2,616 | 2,440 | ‖ | 81,390 |
-| SNOVA_V_B | 1,912 | 11,584 | 2,136 | 1,960 | ‖ | 78,420 |
-| SNOVA_V_S | 2,136 | 11,648 | 1,912 | 1,768 | ‖ | 77,974 |
+| SNOVA_I_K | 1,432 | 5,568 | 2,168 | 2,168 | ‖ | 59,398 |
+| SNOVA_I_B | 1,496 | 5,568 | 1,880 | 1,880 | ‖ | 54,799 |
+| SNOVA_I_S | 1,592 | 4,488 | 1,624 | 1,624 | ‖ | 48,069 |
+| SNOVA_III_K | 1,592 | 9,120 | 2,168 | 2,200 | ‖ | 66,259 |
+| SNOVA_III_B | 1,688 | 8,328 | 1,880 | 1,912 | ‖ | 57,598 |
+| SNOVA_III_S | 1,784 | 8,352 | 1,720 | 1,752 | ‖ | 57,173 |
+| SNOVA_V_K | 1,880 | 12,800 | 2,616 | 2,616 | ‖ | 81,589 |
+| SNOVA_V_B | 1,944 | 11,584 | 2,136 | 2,136 | ‖ | 78,619 |
+| SNOVA_V_S | 2,168 | 11,648 | 1,912 | 1,944 | ‖ | 78,173 |
 
 ## License
 
@@ -172,8 +177,10 @@ The SNOVA source code is released under the [MIT License](LICENSE). Some files o
 
 ## AI Disclosure
 
-The Reference C implementation and the SageMath implementation were written entirely by hand, without AI assistance. The remaining C implementations (OPT, AVX2, GFNI, MEM and TINYMEM) are based on code written by the authors, which was then optimized with the assistance of Claude Code.
+The Reference C implementation was written entirely by hand, without AI assistance. The other C implementations (OPT, NEON, AVX2, GFNI, MEM and TINYMEM) are based on code written by the authors and were optimized with the assistance of Claude Code. The scripts `sage/snova.sage` and `sage/snova.py` are also based on code written by the authors, and were edited by Claude Code to align with the specification.
 
 ChatGPT and Claude Opus were used to edit and refine the language of the Supporting Documentation and README files.
+
+The algorithm description in `sage/snova.pdf` was generated by Claude Code from `snova.sage`. It has not been checked by the authors and is not part of the official specification.
 
 The authors reviewed all AI-assisted contributions and retain full responsibility for the technical content, implementation, correctness and final wording of the submitted materials.

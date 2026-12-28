@@ -6,12 +6,23 @@
  * Not intended for production use:
  *
  * - Not resistant to side-channel attacks. The code branches on secret values, for example when it selects the pivots in the
- *   Gaussian elimination, and it uses secret values as indices into the tables gf_multtab and gf_invtab. This leaks secrets
- *   through timing and the cache.
+ *   Gaussian elimination, and it uses secret values as indices into the tables gf_multtab, gf_addtab and gf_invtab. This
+ *   leaks secrets through timing and the cache.
  * - Not thread-safe. The global tables are initialized on first use, guarded by the non-atomic flag first_time. Threads that
  *   call this implementation concurrently race on the tables, and may compute with tables that are not yet complete.
  *
  * Use one of the optimized implementations instead, see README.md.
+ *
+ * Status of l <= 2: experimental, and only supported by this reference implementation. These parameter sets are not
+ * recommended for Round 3. With the default settings they differ from l > 2 as follows:
+ *
+ * - The public key hash covers only the first 1024 bytes of the public key, see BUFF_BYTES in snova.h. The specification
+ *   hashes the complete public key.
+ * - For l = 2 the ABQ matrices are generated from a seed that depends on o. Only o = 17, 25 and 33 are supported, see
+ *   snova_init. The specification uses the seed "SNOVA_ABQ" for all parameter sets.
+ * - For l = 1 the public matrices are upper triangular, and their elements are expanded and packed in a different order,
+ *   see expand_public and compress_pk.
+ * - For l = r = 1 the ABQ matrices are all ones and SNOVA_alpha is 1.
  *
  * Copyright (c) 2026 SNOVA TEAM
  */
@@ -572,23 +583,19 @@ static void expand_T12(gf_t *T12, const uint8_t *seed) {
 #else
 		T12coef[t_idx] = sk_data[idx] & 0xf;
 		t_idx++;
-		T12coef[t_idx] = sk_data[idx] >> 4;
-		t_idx++;
+		// The upper nibble is not used if o * v * l is odd
+		if (t_idx < SNOVA_o * SNOVA_v * SNOVA_l) {
+			T12coef[t_idx] = sk_data[idx] >> 4;
+			t_idx++;
+		}
 #endif
 
 		idx++;
 	}
 
-#if SNOVA_l == 1
-	for (size_t i1 = 0; i1 < SNOVA_o; i1++)
-		for (size_t j1 = 0; j1 < SNOVA_v; j1++) {
-			gen_a_FqS_sec(&T12[(j1 * SNOVA_o + i1) * SNOVA_l2], &T12coef[(i1 * SNOVA_v + j1) * SNOVA_l]);
-		}
-#else
 	for (size_t i1 = 0; i1 < SNOVA_o * SNOVA_v; i1++) {
 		gen_a_FqS_sec(&T12[i1 * SNOVA_l2], &T12coef[i1 * SNOVA_l]);
 	}
-#endif
 }
 
 /**
@@ -599,7 +606,7 @@ static inline void be_invertible_by_add_aS(gf_t *mat, const gf_t *orig, const in
 #if ABQ_ALG2
 	if ((l1 == SNOVA_l) && (l2 == SNOVA_l))
 		if (gf_mat_det(mat) == 0) {
-			for (gf_t f1 = 1; f1 < SNOVA_q; f1++) {
+			for (int f1 = 1; f1 < SNOVA_q; f1++) {
 #if SNOVA_l > 1
 				for (int i1 = 0; i1 < SNOVA_l2; i1++) {
 					gf_set_add(&mat[i1], gf_mult(f1, gf_S[SNOVA_l2 + i1]));
@@ -768,7 +775,7 @@ int SNOVA_NAMESPACE(genkeys)(uint8_t *pk, uint8_t *sk, const uint8_t *seed) {
 	memcpy(sk, seed, SEED_LENGTH_PUBLIC + SEED_LENGTH_PRIVATE);
 
 #if HASH_PK
-	shake256(sk + SEED_LENGTH_PUBLIC + SEED_LENGTH_PRIVATE, BYTES_PK_HASH, pk, BYTES_PK);
+	shake256(sk + SEED_LENGTH_PUBLIC + SEED_LENGTH_PRIVATE, BYTES_PK_HASH, pk, BUFF_BYTES);
 #endif
 
 	return 0;
@@ -873,7 +880,7 @@ int SNOVA_NAMESPACE(sign)(const expanded_SK *skx, uint8_t *sig, const uint8_t *d
 	gf_t solution[SNOVA_o * SNOVA_lr] = {0};
 	gf_t signature_in_GF[SNOVA_n * SNOVA_lr] = {0};
 	int flag_redo = 1;
-	uint8_t num_sign = SNOVA_l > 1;
+	uint8_t num_sign = 1;
 
 	do {
 		memset(gauss, 0, sizeof(gauss));
@@ -885,7 +892,7 @@ int SNOVA_NAMESPACE(sign)(const expanded_SK *skx, uint8_t *sig, const uint8_t *d
 		flag_redo = 0;
 
 		// generate the vinegar value
-		uint8_t vinegar_in_byte[NUM_GEN_SEC_BYTES];
+		uint8_t vinegar_in_byte[SK_BLOCK_SIZE];
 		shake_t v_instance;
 
 		shake256_init(&v_instance);
@@ -917,8 +924,11 @@ int SNOVA_NAMESPACE(sign)(const expanded_SK *skx, uint8_t *sig, const uint8_t *d
 #else
 			signature_in_GF[t_idx] = vinegar_in_byte[b_idx] & 0xf;
 			t_idx++;
-			signature_in_GF[t_idx] = vinegar_in_byte[b_idx] >> 4;
-			t_idx++;
+			// The upper nibble is not used if v * l * r is odd
+			if (t_idx < SNOVA_v * SNOVA_l * SNOVA_r) {
+				signature_in_GF[t_idx] = vinegar_in_byte[b_idx] >> 4;
+				t_idx++;
+			}
 #endif
 			b_idx++;
 		}
@@ -1185,7 +1195,7 @@ int SNOVA_NAMESPACE(pk_expand)(expanded_PK *pkx, const uint8_t *pk) {
 	memset(pkx, 0, sizeof(expanded_PK));
 	memcpy(pkx->pk_seed, pk, SEED_LENGTH_PUBLIC);
 #if HASH_PK
-	shake256(pkx->pk_hash, BYTES_PK_HASH, pk, BYTES_PK);
+	shake256(pkx->pk_hash, BYTES_PK_HASH, pk, BUFF_BYTES);
 #endif
 
 	/**

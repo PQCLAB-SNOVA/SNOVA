@@ -47,9 +47,12 @@
 #if SNOVA_NO_CLEAR_STACK
 #define DEFINE_CLEAR_STACK(name, size) static inline void name(void) {}
 #else
+DEFINE_CLEAR_REGS(clear_regs)
+
 #define DEFINE_CLEAR_STACK(name, size)                                         \
 	static SNOVA_NOINLINE NO_STACK_PROTECTOR void name(void) {                 \
 		alignas(32) uint8_t stack[CLEAR_STACK_SIZE((size) + STACK_MARGIN)];    \
+		clear_regs();                                                          \
 		snova_secure_clear(stack, sizeof(stack));                              \
 	}
 #endif

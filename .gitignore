@@ -175,9 +175,6 @@ typings/
 *.pyc
 
 # make
-/SNOVA_*/ref/
-/SNOVA_*/opt/
-/SNOVA_*/avx2/
 build_ct_msan
 build
 

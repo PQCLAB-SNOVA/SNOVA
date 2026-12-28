@@ -8,7 +8,6 @@
  * Copyright (c) 2026 SNOVA TEAM
  */
 
-#include <stdalign.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -23,7 +22,7 @@
 /**
  * Clear the stack that was used by a function that handles secrets. Clearing the variables is not sufficient, as the compiler
  * also stores copies of secrets in the stack frame, e.g. when it runs out of registers.
- *
+ * Do not align the array: GCC for AArch64 can then leave unused bytes above it, which are not cleared.
  * The function must not be inlined and must be called from a small wrapper, right after the noinline function that handles the
  * secrets, such that the function that is defined here uses the same part of the stack. Here size is the total size of all
  * arrays of the function and of the functions it calls, and STACK_MARGIN is for everything else: scalar variables, spilled
@@ -33,10 +32,13 @@
 #define STACK_MARGIN 8192
 #endif
 
+DEFINE_CLEAR_REGS(clear_regs)
+
 #define SNOVA_NOINLINE static SNOVA_ATTR_NOINLINE
 #define DEFINE_CLEAR_STACK(name, size)                                         \
 	SNOVA_NOINLINE NO_STACK_PROTECTOR void name(void) {                        \
-		alignas(32) uint8_t stack[CLEAR_STACK_SIZE((size) + STACK_MARGIN)];    \
+		uint8_t stack[CLEAR_STACK_SIZE((size) + STACK_MARGIN)];                \
+		clear_regs();                                                          \
 		snova_secure_clear(stack, sizeof(stack));                              \
 	}
 
@@ -57,19 +59,7 @@ static uint8_t fixedq12[SNOVA_o * SNOVA_alpha * SNOVA_l2];
  */
 
 static inline void convert_bytes_to_GF(uint8_t *gf_array, const uint8_t *byte_array, size_t num) {
-	const size_t num_words = num / 8;
-
-	// Eight elements at a time. Little-endian only
-	for (size_t idx = 0; idx < num_words; idx++) {
-		uint32_t bytes;
-		memcpy(&bytes, &byte_array[4 * idx], sizeof(bytes));
-		uint64_t val = bytes;
-		val = (val | (val << 16)) & 0x0000ffff0000ffffull;
-		val = (val | (val << 8)) & 0x00ff00ff00ff00ffull;
-		val = (val | (val << 4)) & 0x0f0f0f0f0f0f0f0full;
-		memcpy(&gf_array[8 * idx], &val, sizeof(val));
-	}
-	for (size_t idx = 4 * num_words; idx < 4 * num_words + (num % 8) / 2; idx++) {
+	for (size_t idx = 0; idx < num / 2; idx++) {
 		gf_array[2 * idx] = byte_array[idx] & 0xf;
 		gf_array[2 * idx + 1] = byte_array[idx] >> 4;
 	}
@@ -348,7 +338,7 @@ static inline uint64_t get_planes(const uint64_t *planes, const int width, int p
 
 	for (int k = 0; k < 4; k++) {
 		uint64_t bits = planes[k * width + pos / 64] >> shift;
-		if (shift + num > 64) {
+		if (shift + num > 64 && pos / 64 + 1 < width) {
 			bits |= planes[k * width + pos / 64 + 1] << (64 - shift);
 		}
 		pl |= (bits & ((1ull << num) - 1)) << (16 * k);

@@ -63,23 +63,23 @@ static const uint16_t gf_Sx[SNOVA_l * SNOVA_l2] = {
 
 #endif
 
-#if SNOVA_o == 3 && SNOVA_l == 4 && SNOVA_r == 8
+#if SNOVA_v == 29 && SNOVA_o == 3 && SNOVA_l == 4 && SNOVA_r == 8 && SNOVA_m1 == 5
 #include "abq_snova_i_k.h"
-#elif SNOVA_o == 4 && SNOVA_l == 4 && SNOVA_r == 6
+#elif SNOVA_v == 27 && SNOVA_o == 4 && SNOVA_l == 4 && SNOVA_r == 6 && SNOVA_m1 == 5
 #include "abq_snova_i_b.h"
-#elif SNOVA_o == 5 && SNOVA_l == 4 && SNOVA_r == 4
+#elif SNOVA_v == 27 && SNOVA_o == 5 && SNOVA_l == 4 && SNOVA_r == 4 && SNOVA_m1 == 5
 #include "abq_snova_i_s.h"
-#elif SNOVA_o == 4 && SNOVA_l == 4 && SNOVA_r == 8
+#elif SNOVA_v == 38 && SNOVA_o == 4 && SNOVA_l == 4 && SNOVA_r == 8 && SNOVA_m1 == 7
 #include "abq_snova_iii_k.h"
-#elif SNOVA_o == 5 && SNOVA_l == 4 && SNOVA_r == 6
+#elif SNOVA_v == 38 && SNOVA_o == 5 && SNOVA_l == 4 && SNOVA_r == 6 && SNOVA_m1 == 7
 #include "abq_snova_iii_b.h"
-#elif SNOVA_o == 6 && SNOVA_l == 4 && SNOVA_r == 5
+#elif SNOVA_v == 38 && SNOVA_o == 6 && SNOVA_l == 4 && SNOVA_r == 5 && SNOVA_m1 == 7
 #include "abq_snova_iii_s.h"
-#elif SNOVA_o == 4 && SNOVA_l == 5 && SNOVA_r == 8
+#elif SNOVA_v == 40 && SNOVA_o == 4 && SNOVA_l == 5 && SNOVA_r == 8 && SNOVA_m1 == 6
 #include "abq_snova_v_k.h"
-#elif SNOVA_o == 5 && SNOVA_l == 5 && SNOVA_r == 6
+#elif SNOVA_v == 40 && SNOVA_o == 5 && SNOVA_l == 5 && SNOVA_r == 6 && SNOVA_m1 == 6
 #include "abq_snova_v_b.h"
-#elif SNOVA_o == 6 && SNOVA_l == 5 && SNOVA_r == 5
+#elif SNOVA_v == 40 && SNOVA_o == 6 && SNOVA_l == 5 && SNOVA_r == 5 && SNOVA_m1 == 6
 #include "abq_snova_v_s.h"
 #else
 _Static_assert(0, "Unsupported parameters");

@@ -34,7 +34,9 @@
  *
  * make clean speed P="-D DETAILS"
  *
- * make clean speed P="-D ANALYZE_TIMING -D AVERAGE"
+ * To report the average instead of the median use
+ *
+ * make clean speed P="-D AVERAGE"
  */
 
 uint64_t cycles0 = 0, cycles1 = 0, cycles2 = 0, cycles3 = 0, cycles4 = 0, cycles5 = 0, cycles6 = 0, cycles7 = 0;
@@ -173,12 +175,14 @@ int main(void) {
 	for (; i < MAX_TESTS; i++) {
 #ifndef DETAILS
 		t0[i * 2] = get_cycles();
-		res += crypto_sign_keypair(pk, sk) & 1;
+		res = crypto_sign_keypair(pk, sk);
 		t0[i * 2 + 1] = get_cycles();
+		r += (res != 0);
 
 		t1[i * 2] = get_cycles();
-		res += crypto_sign(sm, &smlen, text, TEXT_LEN, sk) & 1;
+		res = crypto_sign(sm, &smlen, text, TEXT_LEN, sk);
 		t1[i * 2 + 1] = get_cycles();
+		r += (res != 0);
 
 		// Also test failures
 		fail = i % 2;
@@ -188,13 +192,21 @@ int main(void) {
 		t2[i * 2] = get_cycles();
 		res = crypto_sign_open(text1, &len1, sm, smlen, pk);
 		t2[i * 2 + 1] = get_cycles();
-		r += (res ^ fail) & 1;
+		r += ((res != 0) != fail);
 #else
 		uint8_t bseed[SEED_LENGTH_PUBLIC + SEED_LENGTH_PRIVATE];
 		uint8_t salt[BYTES_SALT];
 		uint8_t digest[BYTES_DIGEST] = {0};
+#if SNOVA_OPT == 5
+		// These implementations do not expand the keys in a separate step, so the times for this are reported as zero
+		const expanded_SK *pskx = (const expanded_SK *)sk;
+		const expanded_PK *ppkx = (const expanded_PK *)pk;
+#else
 		expanded_SK skx_d = {0};
 		expanded_PK pkx = {0};
+		const expanded_SK *pskx = &skx_d;
+		const expanded_PK *ppkx = &pkx;
+#endif
 
 		randombytes(bseed, SEED_LENGTH_PUBLIC + SEED_LENGTH_PRIVATE);
 		randombytes(salt, BYTES_SALT);
@@ -207,39 +219,45 @@ int main(void) {
 		r += SNOVA_NAMESPACE(genkeys)(pk, sk, bseed);
 		t0[i * 2 + 1] = get_cycles();
 
+#if SNOVA_OPT != 5
 		t1[i * 2] = get_cycles();
 		r += SNOVA_NAMESPACE(sk_expand)(&skx_d, sk);
 		t1[i * 2 + 1] = get_cycles();
+#endif
 
 		t2[i * 2] = get_cycles();
-		r += SNOVA_NAMESPACE(sign)(&skx_d, sm, digest, BYTES_DIGEST, salt);
+		r += SNOVA_NAMESPACE(sign)(pskx, sm, digest, BYTES_DIGEST, salt);
 		t2[i * 2 + 1] = get_cycles();
 
+#if SNOVA_OPT != 5
 		t3[i * 2] = get_cycles();
 		r += SNOVA_NAMESPACE(pk_expand)(&pkx, pk);
 		t3[i * 2 + 1] = get_cycles();
+#endif
 
 		t4[i * 2] = get_cycles();
-		r += SNOVA_NAMESPACE(verify)(&pkx, sm, digest, BYTES_DIGEST);
+		r += SNOVA_NAMESPACE(verify)(ppkx, sm, digest, BYTES_DIGEST);
 		t4[i * 2 + 1] = get_cycles();
 #endif
 
 		struct timespec time;
 		timespec_get(&time, TIME_UTC);
 		if (((time.tv_sec - start_time.tv_sec) + (time.tv_nsec - start_time.tv_nsec) / 1e9) > DURATION) {
+			// Include the test that was just completed, so there is always at least one
+			i++;
 			break;
 		}
 	}
 	int test_n = i;
 
 	if (r == 0) {
-		if (test_n != 2048) {
+		if (test_n != MAX_TESTS) {
 			printf("! ");
 		}
 #ifdef DETAILS
 		printf("%s", CRYPTO_ALGNAME);
 #else
-		printf("%s & %d & %d & %d", CRYPTO_ALGNAME, CRYPTO_PUBLICKEYBYTES, CRYPTO_SECRETKEYBYTES, CRYPTO_BYTES);
+		printf("%s &\t %d & %d & %d", CRYPTO_ALGNAME, CRYPTO_PUBLICKEYBYTES, CRYPTO_SECRETKEYBYTES, CRYPTO_BYTES);
 #endif
 	} else {
 		printf("\nFAIL!!\n\n%s & %d & %d & %d", CRYPTO_ALGNAME, CRYPTO_PUBLICKEYBYTES, CRYPTO_SECRETKEYBYTES, CRYPTO_BYTES);
@@ -249,11 +267,11 @@ int main(void) {
 	printf(" & avg.");
 #endif
 
-	printf(" & ");
+	printf(" &\t ");
 	print_number(SUMMARY(t0, test_n));
-	printf(" & ");
+	printf(" &\t ");
 	print_number(SUMMARY(t1, test_n));
-	printf(" & ");
+	printf(" &\t ");
 	print_number(SUMMARY(t2, test_n));
 
 #ifdef DETAILS
@@ -282,7 +300,7 @@ int main(void) {
 		print_number(cycles7 / test_n);
 	}
 
-	printf(" \\\\\n");
+	printf("  \\\\\n");
 
-	return 0;
+	return r != 0;
 }

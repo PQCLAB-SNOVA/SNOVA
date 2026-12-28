@@ -2,12 +2,13 @@
 
 /**
  * Tool to create the precomputed tables of snova_opt.c, snova_avx2.c and snova_gfni.c, the files abq/abq_opt_*.h, abq/abq_avx2_*.h
- * and abq/abq_gfni_*.h. The tables depend on the fixed A, B, q1 and q2 of abq_snova.h, and on S.
+ * and abq/abq_gfni_*.h. The tables depend on the fixed A, B, q1 and q2 of abq_snova.h, and on S. The tables of snova_avx2.c are
+ * also used by snova_neon.c.
  *
  * Select the implementation with SNOVA_OPT and the instance with the parameters, e.g.
  *
- *     gcc -march=native -DSNOVA_OPT=21 -DSNOVA_NAME=SNOVA_I_B -DSNOVA_v=27 -DSNOVA_o=4 -DSNOVA_q=16 -DSNOVA_l=4 -DSNOVA_r=6 \
- *         -DSNOVA_m1=5 -o gen_abq gen_abq.c && ./gen_abq > abq/abq_gfni_i_b.h
+ *     gcc -I./abq -march=native -DSNOVA_OPT=21 -DSNOVA_NAME=SNOVA_I_B -DSNOVA_v=27 -DSNOVA_o=4 -DSNOVA_q=16 -DSNOVA_l=4 \
+ *         -DSNOVA_r=6 -DSNOVA_m1=5 -o gen_abq gen_abq.c symmetric_avx2.c aes.c && ./gen_abq > abq/abq_gfni_i_b.h
  *
  * The GFNI tables are calculated using GFNI instructions. See also gen_abq.sh.
  *

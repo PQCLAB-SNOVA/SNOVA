@@ -57,7 +57,6 @@ void shake_squeeze(uint8_t *out, size_t outlen, shake_t *instance) {
 	keccak_inc_squeeze(out, outlen, instance->state, instance->state[26]);
 }
 
-
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
 /**
  * One-shot SHAKE256, absorbing and squeezing whole 64-bit lanes
