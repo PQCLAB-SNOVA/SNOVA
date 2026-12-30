@@ -222,6 +222,9 @@ void snova_pk_expander_free(snova_pk_expander_t *arg) {
 #include "keccak_opt64.h"
 #endif
 
+_Static_assert(SEED_LENGTH_PUBLIC % 8 == 0, "The counter must be lane aligned");
+_Static_assert(SEED_LENGTH_PUBLIC + 16 <= 168, "Seed too long");
+
 void snova_pk_expand(uint8_t *out, size_t outlen, const uint8_t *in, size_t inlen) {
 	uint64_t prepared_state[25 * PARALLELISM];
 	uint64_t states[50 * PARALLELISM];
